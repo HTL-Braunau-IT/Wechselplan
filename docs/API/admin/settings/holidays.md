@@ -95,9 +95,12 @@ Content-Type: application/json
   "startDate": "2024-12-23T00:00:00.000Z",
   "endDate": "2024-12-27T00:00:00.000Z",
   "createdAt": "2024-01-15T10:00:00.000Z",
-  "updatedAt": "2024-01-15T10:00:00.000Z"
+  "updatedAt": "2024-01-15T10:00:00.000Z",
+  "planSync": { "schedules": [3, 11], "added": 0, "flagged": 6, "unflagged": 0 }
 }
 ```
+
+`planSync` is the result of re-checking saved plans (see [Saved plans follow holiday changes](#saved-plans-follow-holiday-changes)); `null` if that re-check failed, which never fails the save.
 
 **Validation Error (400 Bad Request)**
 
@@ -255,7 +258,8 @@ DELETE /api/settings/holidays/1
 
 ```json
 {
-  "success": true
+  "success": true,
+  "planSync": { "schedules": [3], "added": 3, "flagged": 0, "unflagged": 0 }
 }
 ```
 
@@ -266,6 +270,16 @@ DELETE /api/settings/holidays/1
   "error": "Failed to delete holiday"
 }
 ```
+
+## Saved plans follow holiday changes
+
+A plan's weeks are computed in the Turnus step against the holidays of that moment and stored as `ScheduleWeek` rows. Every holiday write — these routes and the generic `/api/admin/data?model=schoolHoliday` (Admin → Daten) — re-checks all saved plans on the days the holiday covered before and after the write (`syncPlansWithHolidays`, `src/lib/holiday-plan-sync.ts`):
+
+- a stored teaching week a holiday now covers is flagged `isHoliday`;
+- a flagged week no holiday covers any more is unflagged;
+- a week missing between a lane's first and last week (respecting its weekly/biweekly rhythm and `excludedDates`) is inserted into the Turnus running at that point.
+
+It never re-plans: Turnus boundaries, rotation and recorded grades stay put; a fixed `customLength` is recounted for the Turnusse it touched. The re-check is best-effort — a failure is reported to Sentry and never fails the holiday write. The bulk route runs it too but its response stays the plain array.
 
 ## Data Processing
 

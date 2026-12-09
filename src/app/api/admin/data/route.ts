@@ -3,6 +3,7 @@ import { ANY_ACTIVE_STATE, prisma } from '@/lib/prisma'
 import { captureError } from '@/lib/sentry'
 import { denyUnlessAccess } from '@/lib/api-guard'
 import { holidayRangeError, schoolYearRangeError } from '@/lib/date-range'
+import { syncPlansQuietly } from '@/lib/holiday-plan-sync'
 
 // Generic CRUD operations for all models
 export async function GET(request: Request) {
@@ -87,6 +88,7 @@ export async function POST(request: Request) {
     const invalid = await dateRangeError(model, null, body)
     if (invalid) return NextResponse.json({ error: invalid }, { status: 400 })
     const data = await createRecord(model, body)
+    if (model === 'schoolHoliday') await resyncPlans([data as HolidayRow])
     return NextResponse.json(data)
   } catch (error) {
     console.error(`Error creating ${model}:`, error)
@@ -115,7 +117,9 @@ export async function PUT(request: Request) {
     const body = (await request.json()) as Record<string, unknown>
     const invalid = await dateRangeError(model, parseInt(id), body)
     if (invalid) return NextResponse.json({ error: invalid }, { status: 400 })
+    const before = model === 'schoolHoliday' ? await storedHoliday(parseInt(id)) : null
     const data = await updateRecord(model, parseInt(id), body)
+    if (model === 'schoolHoliday') await resyncPlans([before, data as HolidayRow])
     return NextResponse.json(data)
   } catch (error) {
     console.error(`Error updating ${model}:`, error)
@@ -153,7 +157,9 @@ export async function DELETE(request: Request) {
     if (!id) {
       return NextResponse.json({ error: 'ID parameter is required' }, { status: 400 })
     }
+    const before = model === 'schoolHoliday' ? await storedHoliday(parseInt(id, 10)) : null
     await deleteRecord(model, parseInt(id, 10))
+    if (model === 'schoolHoliday') await resyncPlans([before])
     return NextResponse.json({ success: true })
   } catch (error) {
     console.error(`Error deleting ${model}:`, error)
@@ -164,6 +170,26 @@ export async function DELETE(request: Request) {
     })
     return NextResponse.json({ error: 'Failed to delete record' }, { status: 500 })
   }
+}
+
+type HolidayRow = { startDate: Date; endDate: Date }
+
+function storedHoliday(id: number): Promise<HolidayRow | null> {
+  return prisma.schoolHoliday.findUnique({
+    where: { id },
+    select: { startDate: true, endDate: true },
+  })
+}
+
+/**
+ * Saved plans keep the holidays they were computed with; re-check them on the
+ * days this holiday covered before and after the write. Best-effort: a failed
+ * re-check is reported but never fails the holiday save.
+ */
+async function resyncPlans(holidays: Array<HolidayRow | null>) {
+  await syncPlansQuietly(holidays, error =>
+    captureError(error, { location: 'api/admin/data', type: 'holiday-plan-sync' }),
+  )
 }
 
 // Helper functions for different models

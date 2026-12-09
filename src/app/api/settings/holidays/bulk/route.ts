@@ -3,6 +3,7 @@ import { db } from '@/server/db'
 import { captureError } from '@/lib/sentry'
 import { denyUnlessAccess } from '@/lib/api-guard'
 import { holidayRangeError } from '@/lib/date-range'
+import { syncPlansQuietly } from '@/lib/holiday-plan-sync'
 /**
  * Handles bulk creation of school holidays from a POST request.
  *
@@ -45,6 +46,10 @@ export async function POST(request: Request) {
       ),
     )
 
+    // Saved plans keep the holidays they were computed with; re-check them.
+    await syncPlansQuietly(createdHolidays, error =>
+      captureError(error, { location: 'api/settings/holidays/bulk', type: 'holiday-plan-sync' }),
+    )
     return NextResponse.json(createdHolidays)
   } catch (error) {
     captureError(error, {

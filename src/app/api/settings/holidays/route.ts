@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { captureError } from '@/lib/sentry'
 import { denyUnlessAccess } from '@/lib/api-guard'
+import { syncPlansQuietly } from '@/lib/holiday-plan-sync'
 
 /**
  * Handles GET requests to retrieve all school holiday records, ordered by start date.
@@ -77,7 +78,11 @@ export async function POST(request: Request) {
       },
     })
 
-    return NextResponse.json(holiday)
+    // Saved plans keep the holidays they were computed with; re-check them.
+    const planSync = await syncPlansQuietly([holiday], error =>
+      captureError(error, { type: 'holiday-plan-sync', location: 'api/settings/holidays' }),
+    )
+    return NextResponse.json({ ...holiday, planSync })
   } catch (error) {
     // Use the cloned request for error logging
     captureError(error, {

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 
 import { captureError } from '@/lib/sentry'
 import { denyUnlessAccess } from '@/lib/api-guard'
+import { syncPlansQuietly } from '@/lib/holiday-plan-sync'
 /**
  * Handles DELETE requests to remove a holiday entry by its ID.
  *
@@ -18,13 +19,17 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
 
   try {
     const resolvedParams = await params
-    await prisma.schoolHoliday.delete({
+    const holiday = await prisma.schoolHoliday.delete({
       where: {
         id: parseInt(resolvedParams.id),
       },
     })
 
-    return NextResponse.json({ success: true })
+    // Weeks the holiday covered become teaching weeks again in saved plans.
+    const planSync = await syncPlansQuietly([holiday], error =>
+      captureError(error, { type: 'holiday-plan-sync', location: 'api/settings/holidays/[id]' }),
+    )
+    return NextResponse.json({ success: true, planSync })
   } catch (error) {
     captureError(error, {
       location: 'api/settings/holidays/[id]',
