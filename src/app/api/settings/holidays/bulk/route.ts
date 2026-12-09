@@ -4,6 +4,14 @@ import { captureError } from '@/lib/sentry'
 import { denyUnlessAccess } from '@/lib/api-guard'
 import { holidayRangeError } from '@/lib/date-range'
 import { syncPlansQuietly } from '@/lib/holiday-plan-sync'
+
+/**
+ * Most holidays one request may create. A school year has a dozen or two; the
+ * cap keeps one request from writing (and re-checking every plan against) an
+ * unbounded list.
+ */
+const MAX_BULK_HOLIDAYS = 200
+
 /**
  * Handles bulk creation of school holidays from a POST request.
  *
@@ -24,6 +32,12 @@ export async function POST(request: Request) {
 
     if (!Array.isArray(holidays) || holidays.length === 0) {
       return NextResponse.json({ error: 'Invalid holidays data' }, { status: 400 })
+    }
+    if (holidays.length > MAX_BULK_HOLIDAYS) {
+      return NextResponse.json(
+        { error: `Too many holidays: at most ${MAX_BULK_HOLIDAYS} per request` },
+        { status: 400 },
+      )
     }
 
     for (const holiday of holidays) {

@@ -214,6 +214,14 @@ Array of holiday objects, each containing:
 }
 ```
 
+**Too Many Holidays (400 Bad Request)** — at most 200 holidays per request:
+
+```json
+{
+  "error": "Too many holidays: at most 200 per request"
+}
+```
+
 **Invalid Date Order (400 Bad Request)** — any holiday whose `endDate` precedes its
 `startDate` (or with an unparseable date) rejects the whole batch; nothing is written.
 `endDate` is inclusive, so a one-day holiday has `startDate === endDate`.
