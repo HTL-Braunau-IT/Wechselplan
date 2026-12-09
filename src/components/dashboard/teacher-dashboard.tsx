@@ -245,7 +245,10 @@ export function TeacherDashboard() {
     day: 'numeric',
   })
 
-  const noSchedule = !week.isLoading && days.every(d => d.slots.length === 0)
+  // "No plan" means no weekday has a plan at all. A planned week without lessons
+  // (a holiday week, a biweekly off-week) still shows the strip and the free-day
+  // card, so a teacher can see the plan is there and step to the next lesson.
+  const noSchedule = !week.isLoading && week.rawByWeekday.every(raw => raw == null)
   const freeDayTitle = t('dashboard.freeDayTitle', {
     weekday: WEEKDAY_LONG[selectedWeekday - 1] ?? '',
     defaultValue: 'Kein Einsatz am {{weekday}}',
