@@ -14,6 +14,9 @@ vi.mock('@/lib/prisma', () => ({
     class: {
       findUnique: vi.fn(),
     },
+    schoolYear: {
+      findFirst: vi.fn(),
+    },
   },
 }))
 vi.mock('@/lib/sentry', () => ({ captureError: vi.fn() }))
@@ -213,6 +216,47 @@ describe('Students API', () => {
         expectedData: { error: 'Failed to create student' },
       },
     ]
+
+    const create = (body: Record<string, unknown> = {}) =>
+      POST(
+        new Request('http://localhost/api/students', {
+          method: 'POST',
+          body: JSON.stringify({
+            firstName: 'John',
+            lastName: 'Doe',
+            username: 'john.doe',
+            className: '1A',
+            ...body,
+          }),
+        }),
+      )
+
+    // Without the membership the student is missing from every Notenliste.
+    test.each([
+      ['the current school year by default', {}, 7],
+      ['the requested school year', { schoolYearId: 3 }, 3],
+    ])('joins the class for %s', async (_label, body, schoolYearId) => {
+      vi.mocked(prisma.student.findUnique).mockResolvedValue(null)
+      vi.mocked(prisma.class.findUnique).mockResolvedValue(makeClass({ id: 1, name: '1A' }))
+      vi.mocked(prisma.schoolYear.findFirst).mockResolvedValue({ id: 7 } as never)
+      vi.mocked(prisma.student.create).mockResolvedValue(makeStudent({ id: 1 }))
+
+      expect((await create(body)).status).toBe(200)
+      expect(vi.mocked(prisma.student.create).mock.calls[0]![0].data).toMatchObject({
+        classId: 1,
+        classMemberships: { create: { classId: 1, schoolYearId } },
+      })
+    })
+
+    test('rejects a combined class without creating the student', async () => {
+      vi.mocked(prisma.student.findUnique).mockResolvedValue(null)
+      vi.mocked(prisma.class.findUnique).mockResolvedValue(
+        makeClass({ id: 47, name: '2AHME/BHME', isCombined: true }),
+      )
+
+      expect((await create()).status).toBe(400)
+      expect(prisma.student.create).not.toHaveBeenCalled()
+    })
 
     testCases.forEach(({ name, setup, request, expectedStatus, expectedData }) => {
       test(name, async () => {

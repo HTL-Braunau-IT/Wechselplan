@@ -608,6 +608,7 @@ export default function ScheduleClassSelectPage() {
         body: JSON.stringify({
           ...newStudent,
           className: selectedClass,
+          ...(schoolYearId != null ? { schoolYearId } : {}),
         }),
       })
 

@@ -4,6 +4,7 @@ import { captureError } from '@/lib/sentry'
 import { denyUnlessAccess } from '@/lib/api-guard'
 import { holidayRangeError, schoolYearRangeError } from '@/lib/date-range'
 import { syncPlansQuietly } from '@/lib/holiday-plan-sync'
+import { newStudentMembership } from '@/lib/new-student-membership'
 
 // Generic CRUD operations for all models
 export async function GET(request: Request) {
@@ -460,7 +461,10 @@ async function createRecord(model: string, data: Record<string, unknown>) {
   switch (model) {
     case 'student':
       return await prisma.student.create({
-        data: createData as unknown as Parameters<typeof prisma.student.create>[0]['data'],
+        data: {
+          ...createData,
+          ...(await newStudentMembership(createData.classId)),
+        } as unknown as Parameters<typeof prisma.student.create>[0]['data'],
       })
     case 'teacher':
       return await prisma.teacher.create({

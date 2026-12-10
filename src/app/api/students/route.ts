@@ -4,12 +4,15 @@ import { captureError } from '@/lib/sentry'
 import { normalizeUsername } from '@/lib/username'
 import { denyUnlessAccess } from '@/lib/api-guard'
 import { resolveMemberClassIds } from '@/lib/combined-classes'
+import { newStudentMembership } from '@/lib/new-student-membership'
 
 interface CreateStudentRequest {
   firstName: string
   lastName: string
   username: string
   className: string
+  /** Year the student joins the class in; defaults to the current one. */
+  schoolYearId?: number
 }
 
 /**
@@ -109,7 +112,7 @@ export async function GET(request: Request) {
 /**
  * Handles HTTP POST requests to create a new student record.
  *
- * Expects a JSON body containing `firstName`, `lastName`, `username`, and `className`. Validates required fields, ensures the username is unique, and associates the student with an existing class. Returns the created student as a JSON response, or an error response with an appropriate status code if validation fails or an error occurs.
+ * Expects a JSON body containing `firstName`, `lastName`, `username`, and `className`. Validates required fields, ensures the username is unique, and associates the student with an existing class, including its membership for the school year. Returns the created student as a JSON response, or an error response with an appropriate status code if validation fails or an error occurs.
  */
 export async function POST(request: Request) {
   const denied = await denyUnlessAccess('staff')
@@ -123,7 +126,7 @@ export async function POST(request: Request) {
   }
   try {
     requestBody = await request.json()
-    const { firstName, lastName, username: rawUsername, className } = requestBody
+    const { firstName, lastName, username: rawUsername, className, schoolYearId } = requestBody
 
     if (!firstName || !lastName || !rawUsername || !className) {
       return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
@@ -151,6 +154,15 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Class not found' }, { status: 404 })
     }
 
+    // Students live in real classes only; one filed under a combined class would
+    // appear in no roster at all.
+    if (classRecord.isCombined) {
+      return NextResponse.json(
+        { error: 'Students cannot be added to a combined class' },
+        { status: 400 },
+      )
+    }
+
     // Create the new student
     const student = await prisma.student.create({
       data: {
@@ -158,6 +170,7 @@ export async function POST(request: Request) {
         lastName,
         username,
         classId: classRecord.id,
+        ...(await newStudentMembership(classRecord.id, schoolYearId)),
       },
     })
 
