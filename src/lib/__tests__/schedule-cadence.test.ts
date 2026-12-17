@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 
 import {
+  calendarWeekNumber,
   computePeriodTurns,
   isBiweekly,
   isHolidayDate,
@@ -260,5 +261,26 @@ describe('computePeriodTurns', () => {
     expect(dates).toContain('01.09.25')
     expect(dates).toContain('15.09.25')
     expect(dates).not.toContain('08.09.25')
+  })
+})
+
+describe('calendarWeekNumber', () => {
+  it('follows ISO 8601 across the 2026/27 year change', () => {
+    expect(calendarWeekNumber(new Date(2026, 8, 14))).toBe(38)
+    expect(calendarWeekNumber(new Date(2026, 11, 28))).toBe(53)
+    expect(calendarWeekNumber(new Date(2027, 0, 1))).toBe(53)
+    expect(calendarWeekNumber(new Date(2027, 0, 4))).toBe(1)
+    expect(calendarWeekNumber(new Date(2027, 1, 15))).toBe(7)
+  })
+
+  it('labels the weeks of a Turnus 52, 53, 1, 2', () => {
+    const terms = computePeriodTurns({
+      start: new Date(2026, 11, 21),
+      end: new Date(2027, 0, 11),
+      weekday: 1,
+      numberOfTerms: 1,
+      holidays: [],
+    })
+    expect(terms[0]!.allWeeks!.map(w => w.week)).toEqual(['KW52', 'KW53', 'KW1', 'KW2'])
   })
 })

@@ -19,7 +19,7 @@
  * offset 0). `excludedDates` are specific dates the class is not at school; like
  * holidays they are shown but never taught, so later weeks shift.
  */
-import { addWeeks, format, isWithinInterval, setDay } from 'date-fns'
+import { addWeeks, format, getISOWeek, isWithinInterval, setDay } from 'date-fns'
 
 import type { Holiday, ScheduleTerm, ScheduleWeek } from '@/types/schedule'
 
@@ -78,13 +78,11 @@ export function isHolidayDate(date: Date, holidays: Holiday[]): boolean {
 }
 
 /**
- * Non-ISO calendar-week number, kept byte-for-byte compatible with the label the
- * creation wizard has always stored on `ScheduleWeek.week` ("KW##").
+ * ISO 8601 calendar week (Monday-based, KW1 contains the year's first Thursday) —
+ * the numbering Austrian calendars use. Stored on `ScheduleWeek.week` as "KW##".
  */
 export function calendarWeekNumber(date: Date): number {
-  const firstDayOfYear = new Date(date.getFullYear(), 0, 1)
-  const pastDaysOfYear = (date.getTime() - firstDayOfYear.getTime()) / 86_400_000
-  return Math.ceil((pastDaysOfYear + firstDayOfYear.getDay() + 1) / 7)
+  return getISOWeek(date)
 }
 
 /**
