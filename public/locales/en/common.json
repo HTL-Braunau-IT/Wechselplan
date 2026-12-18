@@ -193,7 +193,8 @@
     "classSettings": "Class settings",
     "raumplan": "Room Plan",
     "gradingCriteria": "Grading",
-    "new": "New"
+    "new": "New",
+    "internetsperre": "Internet block"
   },
   "raumplan": {
     "title": "Room Plan",
@@ -916,6 +917,44 @@
       "save": "Could not save criteria",
       "delete": "Could not delete criteria",
       "share": "Could not change the link"
+    }
+  },
+  "internetsperre": {
+    "title": "Internet block",
+    "description": "Block a room's internet for a lesson. Only the school network stays reachable.",
+    "search": "Search rooms …",
+    "notConfigured": "The switch connection is not set up yet. An admin sets it up under Admin → Internetsperre.",
+    "noRooms": "No room has a VLAN assigned yet.",
+    "noMatch": "No room matches the search.",
+    "loadError": "Rooms could not be loaded.",
+    "open": "open",
+    "blocked": "blocked",
+    "pending": "blocking …",
+    "block": "Block",
+    "release": "Release",
+    "extend": "+10 min",
+    "cancel": "Cancel",
+    "until": "until {{time}}",
+    "untilEnd": "Until {{time}}",
+    "minutes": "{{count}} min",
+    "blockedBy": "Blocked by {{name}} until {{time}}",
+    "remaining": "{{time}} left",
+    "switchError": "Switch reports: {{error}}",
+    "blockedToast": "{{room}} blocked until {{time}}",
+    "releasedToast": "{{room}} released",
+    "extendedToast": "{{room}} extended",
+    "log": "Log",
+    "logOwn": "Your recent actions",
+    "logAll": "All rooms",
+    "logEmpty": "No entries yet.",
+    "actions": {
+      "block": "blocked",
+      "extend": "extended",
+      "release": "released",
+      "expire": "time up, released",
+      "apply_failed": "block failed",
+      "release_failed": "release failed",
+      "drift_fixed": "block restored on the switch"
     }
   }
 }

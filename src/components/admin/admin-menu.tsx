@@ -3,7 +3,16 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { AlertTriangle, Bell, Database, GraduationCap, Menu, Settings } from 'lucide-react'
+import {
+  AlertTriangle,
+  Bell,
+  Database,
+  GlobeLock,
+  GraduationCap,
+  Menu,
+  Settings,
+} from 'lucide-react'
+import { useAppConfig } from '@/contexts/app-config-context'
 import {
   adminDataSectionGroups,
   adminDataSections,
@@ -22,6 +31,14 @@ const SETTINGS_LINKS = [
 
 function AdminNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname()
+  const { internetsperreEnabled } = useAppConfig()
+  const settingsLinks = internetsperreEnabled
+    ? [
+        ...SETTINGS_LINKS.slice(0, 2),
+        { href: '/admin/internetsperre', label: 'Internetsperre', icon: GlobeLock },
+        ...SETTINGS_LINKS.slice(2),
+      ]
+    : SETTINGS_LINKS
 
   const groupedSections = Object.entries(adminDataSectionGroups).map(([id, label]) => ({
     label,
@@ -66,7 +83,7 @@ function AdminNav({ onNavigate }: { onNavigate?: () => void }) {
         <p className="text-muted-foreground px-2 text-xs font-medium tracking-wide uppercase">
           Einstellungen
         </p>
-        {SETTINGS_LINKS.map(({ href, label, icon: Icon }) => (
+        {settingsLinks.map(({ href, label, icon: Icon }) => (
           <Link
             key={href}
             href={href}

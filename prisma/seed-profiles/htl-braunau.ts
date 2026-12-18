@@ -338,6 +338,51 @@ export async function seedHtlBraunau(prisma: PrismaClient): Promise<void> {
 
   console.log(`✅ Seeded ${rooms.length} rooms`)
 
+  // Room → VLAN on the core switch, for Internetsperre. Only rooms whose VLAN is
+  // unambiguous; the rest (E68a/E68b share one VLAN, EDV 1, EDV 3, B&R, …) are
+  // assigned by hand under Admin → Internetsperre. Never overwrites a VLAN an
+  // admin already set, and skips a VLAN another room already holds.
+  console.log('🌐 Seeding room VLANs...')
+  const roomVlans: Array<[string, number]> = [
+    ['E03', 1333],
+    ['E33', 1033],
+    ['E37', 1037],
+    ['E56', 2056],
+    ['E69', 2069],
+    ['E72', 2072],
+    ['E74', 2074],
+    ['E77', 2077],
+    ['E79', 2079],
+    ['E80', 2080],
+    ['E81', 2081],
+    ['E82', 2082],
+    ['E83', 2083],
+    ['E84', 2084],
+    ['E85', 2085],
+    ['E86', 2086],
+    ['E89', 2089],
+    ['142', 2142],
+    ['143', 2143],
+    ['144', 2144],
+    ['145', 2145],
+    ['146', 2146],
+    ['147', 2147],
+    ['148', 2148],
+    ['149', 2149],
+    ['EDV 2', 1107],
+  ]
+  let vlansSet = 0
+  for (const [name, vlanId] of roomVlans) {
+    const taken = await prisma.room.findUnique({ where: { vlanId }, select: { id: true } })
+    if (taken) continue
+    const { count } = await prisma.room.updateMany({
+      where: { name, vlanId: null },
+      data: { vlanId },
+    })
+    vlansSet += count
+  }
+  console.log(`✅ Assigned ${vlansSet} room VLANs`)
+
   // Seed Subjects
   console.log('📖 Seeding subjects...')
 

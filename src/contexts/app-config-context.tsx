@@ -10,9 +10,14 @@ import { createContext, useContext, type ReactNode } from 'react'
 export interface AppConfig {
   /** A Notenmanagement base URL is configured; show the NM transfer actions. */
   notenmanagementEnabled: boolean
+  /** INTERNETSPERRE_ENABLED=true; show the Internetsperre tab and admin page. */
+  internetsperreEnabled: boolean
 }
 
-const AppConfigContext = createContext<AppConfig>({ notenmanagementEnabled: false })
+const AppConfigContext = createContext<AppConfig>({
+  notenmanagementEnabled: false,
+  internetsperreEnabled: false,
+})
 
 export function AppConfigProvider({ value, children }: { value: AppConfig; children: ReactNode }) {
   return <AppConfigContext.Provider value={value}>{children}</AppConfigContext.Provider>

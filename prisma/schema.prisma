@@ -325,14 +325,18 @@ model TeacherAssignment {
 }
 
 model Room {
-  id          Int                 @id @default(autoincrement())
-  name        String              @unique
-  capacity    Int?
-  description String?
-  isCustom    Boolean             @default(false) // True if created by user, false if from seed/import
-  createdAt   DateTime            @default(now())
-  updatedAt   DateTime            @updatedAt
-  assignments TeacherAssignment[]
+  id             Int                 @id @default(autoincrement())
+  name           String              @unique
+  capacity       Int?
+  description    String?
+  isCustom       Boolean             @default(false) // True if created by user, false if from seed/import
+  // VLAN on the core switch that carries this room's network (Internetsperre).
+  // One VLAN serves exactly one room; rooms without a VLAN are not blockable.
+  vlanId         Int?                @unique
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  assignments    TeacherAssignment[]
+  internetBlocks InternetBlock[]
 
   @@index([name])
 }
@@ -960,4 +964,64 @@ model ErrorLog {
   @@index([lastSeenAt])
   @@index([location])
   @@index([acknowledgedAt, lastSeenAt])
+}
+
+// Internetsperre: connection to the core switch whose routed VLAN interfaces get
+// the blocking ACL attached. Singleton row (id = 1), edited under
+// Admin → Internetsperre. The ACL itself is written by hand on the switch; the
+// app only attaches it to and detaches it from a room's VLAN interface.
+model InternetsperreSettings {
+  id             Int      @id @default(1)
+  switchHost     String? // e.g. 10.10.199.1
+  apiVersion     String   @default("v10.09") // AOS-CX REST version segment
+  username       String?
+  passwordEnc    String? // AES-256-GCM ciphertext (src/lib/crypto.ts)
+  // SHA-256 fingerprint of the switch's (self-signed) HTTPS certificate. The
+  // client refuses to talk to a switch whose certificate does not match.
+  tlsFingerprint String?
+  aclName        String   @default("matura")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// One internet block of one room. Open while `endedAt` is null (a partial unique
+// index in the migration allows one open block per room). Names are snapshots so
+// the record survives a later rename or deactivation.
+model InternetBlock {
+  id            Int                  @id @default(autoincrement())
+  roomId        Int
+  room          Room                 @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  vlanId        Int // snapshot: the VLAN that was actually blocked
+  status        String // "pending" | "active" | "ended" | "failed"
+  startedById   Int? // Teacher, null for admins without a Teacher row
+  startedByName String
+  startedAt     DateTime             @default(now())
+  endsAt        DateTime
+  endedAt       DateTime?
+  endedByName   String? // null when the timer ended it
+  endReason     String? // "manual" | "expired" | "failed"
+  lastError     String?
+  events        InternetBlockEvent[]
+
+  @@index([roomId, endedAt])
+  @@index([status, endsAt])
+}
+
+// Audit log: who blocked, extended or released which room, and what the switch
+// did. Kept for one school year (pruned by the worker).
+model InternetBlockEvent {
+  id        Int            @id @default(autoincrement())
+  blockId   Int?
+  block     InternetBlock? @relation(fields: [blockId], references: [id], onDelete: SetNull)
+  roomName  String
+  vlanId    Int
+  // "block" | "extend" | "release" | "expire" | "apply_failed" | "release_failed" | "drift_fixed"
+  action    String
+  actorId   Int? // Teacher; null = system (timer, worker)
+  actorName String?
+  at        DateTime       @default(now())
+  detail    Json?
+
+  @@index([at])
+  @@index([actorId, at])
 }

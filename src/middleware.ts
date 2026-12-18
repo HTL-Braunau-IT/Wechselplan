@@ -22,6 +22,7 @@ const STAFF_PAGE_PREFIXES = [
   '/notensammler',
   '/noten',
   '/beurteilungskriterien',
+  '/internetsperre',
 ]
 
 /**
@@ -31,8 +32,10 @@ const STAFF_PAGE_PREFIXES = [
  * lead is the only teacher who may lock a class's grades after the Sokrates
  * transfer. Leaving the page open to every teacher meant any of them could
  * appoint themselves and freeze the sheet.
+ *
+ * `/admin/internetsperre` holds the core switch's service account.
  */
-const ADMIN_PAGE_PREFIXES = ['/class-settings']
+const ADMIN_PAGE_PREFIXES = ['/class-settings', '/admin/internetsperre']
 
 /**
  * Middleware for authentication and locale redirection.

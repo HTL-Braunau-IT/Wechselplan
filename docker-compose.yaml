@@ -53,6 +53,9 @@ x-app-env: &app-env
   # Online-Shell integration (/api/integrations/online-shell); empty = off
   ONLINE_SHELL_API_SECRET: ${ONLINE_SHELL_API_SECRET:-} # HTL Braunau internal
   NOTENMANAGEMENT_BASE_URL: ${NOTENMANAGEMENT_BASE_URL:-} # HTL Braunau internal
+  # Internetsperre: per-room internet block on the core switch; off unless true.
+  # The switch connection itself is set under Admin → Internetsperre.
+  INTERNETSPERRE_ENABLED: ${INTERNETSPERRE_ENABLED:-false}
   GITHUB_TOKEN: ${GITHUB_TOKEN:-}
 
   NODE_ENV: production

@@ -11,6 +11,7 @@ import {
   FileText,
   DoorOpen,
   ClipboardCheck,
+  GlobeLock,
   type LucideIcon,
 } from 'lucide-react'
 import { useSession } from 'next-auth/react'
@@ -34,7 +35,7 @@ export interface NavItem {
  */
 export function useNavItems(): NavItem[] {
   const { data: session } = useSession()
-  const { notenmanagementEnabled } = useAppConfig()
+  const { notenmanagementEnabled, internetsperreEnabled } = useAppConfig()
   const { t } = useTranslation()
   const role = session?.user?.role
 
@@ -91,6 +92,15 @@ export function useNavItems(): NavItem[] {
       href: '/beurteilungskriterien',
       label: t('navigation.gradingCriteria'),
       icon: ClipboardCheck,
+      isNew: true,
+    })
+  }
+  // Block a room's internet for a lesson; staff tier, like /api/internetsperre.
+  if (internetsperreEnabled && (role === 'teacher' || role === 'admin')) {
+    items.push({
+      href: '/internetsperre',
+      label: t('navigation.internetsperre'),
+      icon: GlobeLock,
       isNew: true,
     })
   }

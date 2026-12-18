@@ -53,6 +53,9 @@ export const env = createEnv({
     // Optional: unset means this school has no Notenmanagement; NM routes answer
     // 503 and the transfer UI is hidden (src/lib/notenmanagement/config.ts).
     NOTENMANAGEMENT_BASE_URL: z.string().url().optional(),
+    // Optional: "true" turns on the Internetsperre module (per-room internet block
+    // on the core switch). Unset = tab and routes are off (src/lib/internetsperre/config.ts).
+    INTERNETSPERRE_ENABLED: z.string().optional(),
   },
 
   /**
@@ -97,6 +100,7 @@ export const env = createEnv({
     ONLINE_SHELL_API_SECRET: process.env.ONLINE_SHELL_API_SECRET,
     GITHUB_TOKEN: process.env.GITHUB_TOKEN,
     NOTENMANAGEMENT_BASE_URL: process.env.NOTENMANAGEMENT_BASE_URL,
+    INTERNETSPERRE_ENABLED: process.env.INTERNETSPERRE_ENABLED,
     NEXT_PUBLIC_APP_VERSION: process.env.NEXT_PUBLIC_APP_VERSION,
     NEXT_PUBLIC_BUILD_DATE: process.env.NEXT_PUBLIC_BUILD_DATE,
     NEXT_PUBLIC_ENTRA_TEACHER_GROUP_ID: process.env.NEXT_PUBLIC_ENTRA_TEACHER_GROUP_ID,

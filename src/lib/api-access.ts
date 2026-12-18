@@ -97,6 +97,11 @@ export const API_ACCESS_RULES: readonly ApiAccessRule[] = [
   // are rendered by the public /kriterien/[token] page, not an API route.)
   { prefix: '/api/grading-criteria', tier: 'staff' },
 
+  // Internetsperre: any teacher may block or release any room that has a VLAN;
+  // the log handler narrows non-admins to their own actions. The switch
+  // settings and room↔VLAN mapping live under /api/admin/internetsperre (admin).
+  { prefix: '/api/internetsperre', tier: 'staff' },
+
   // Unattended directory sync, authenticated by a shared secret header rather
   // than a session (see api/admin/sync/run). Declared public here so the
   // session check does not reject the cron caller; the handler enforces the

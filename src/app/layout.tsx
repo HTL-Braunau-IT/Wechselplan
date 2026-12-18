@@ -6,6 +6,7 @@ import QueryProvider from '@/providers/query-provider'
 import { Toaster } from 'sonner'
 import { ThemeProvider } from '@/components/providers/theme-provider'
 import { isNotenmanagementConfigured } from '@/lib/notenmanagement/config'
+import { isInternetsperreEnabled } from '@/lib/internetsperre/config'
 import type { AppConfig } from '@/contexts/app-config-context'
 
 export const metadata: Metadata = {
@@ -24,7 +25,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // Opt out of build-time prerendering: the config below must come from the
   // running container's env, since one image is deployed to every school.
   await connection()
-  const appConfig: AppConfig = { notenmanagementEnabled: isNotenmanagementConfigured() }
+  const appConfig: AppConfig = {
+    notenmanagementEnabled: isNotenmanagementConfigured(),
+    internetsperreEnabled: isInternetsperreEnabled(),
+  }
 
   return (
     <html lang="de" suppressHydrationWarning>

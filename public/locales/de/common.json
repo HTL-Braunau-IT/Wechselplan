@@ -224,7 +224,8 @@
     "support": "Hilfe & Support",
     "changelog": "Changelog anzeigen",
     "gradingCriteria": "Beurteilung",
-    "new": "Neu"
+    "new": "Neu",
+    "internetsperre": "Internetsperre"
   },
   "raumplan": {
     "title": "Raumplan",
@@ -947,6 +948,44 @@
       "save": "Kriterien konnten nicht gespeichert werden",
       "delete": "Kriterien konnten nicht gelöscht werden",
       "share": "Link konnte nicht geändert werden"
+    }
+  },
+  "internetsperre": {
+    "title": "Internetsperre",
+    "description": "Internet eines Raums für eine Unterrichtseinheit sperren. Nur das Schulnetz bleibt erreichbar.",
+    "search": "Raum suchen …",
+    "notConfigured": "Die Switch-Verbindung ist noch nicht eingerichtet. Ein Admin richtet sie unter Admin → Internetsperre ein.",
+    "noRooms": "Noch keinem Raum ist ein VLAN zugeordnet.",
+    "noMatch": "Kein Raum passt zur Suche.",
+    "loadError": "Räume konnten nicht geladen werden.",
+    "open": "offen",
+    "blocked": "gesperrt",
+    "pending": "wird gesperrt …",
+    "block": "Sperren",
+    "release": "Freigeben",
+    "extend": "+10 min",
+    "cancel": "Abbrechen",
+    "until": "bis {{time}}",
+    "untilEnd": "Bis {{time}}",
+    "minutes": "{{count}} min",
+    "blockedBy": "Gesperrt von {{name}} bis {{time}}",
+    "remaining": "noch {{time}}",
+    "switchError": "Switch meldet: {{error}}",
+    "blockedToast": "{{room}} gesperrt bis {{time}}",
+    "releasedToast": "{{room}} freigegeben",
+    "extendedToast": "{{room}} verlängert",
+    "log": "Protokoll",
+    "logOwn": "Ihre letzten Aktionen",
+    "logAll": "Alle Räume",
+    "logEmpty": "Noch keine Einträge.",
+    "actions": {
+      "block": "gesperrt",
+      "extend": "verlängert",
+      "release": "freigegeben",
+      "expire": "Zeit abgelaufen, freigegeben",
+      "apply_failed": "Sperre fehlgeschlagen",
+      "release_failed": "Freigabe fehlgeschlagen",
+      "drift_fixed": "Sperre am Switch wiederhergestellt"
     }
   }
 }
