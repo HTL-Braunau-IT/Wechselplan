@@ -181,6 +181,8 @@ describe('releaseBlock', () => {
 
 describe('expireDueBlocks', () => {
   it('ends due blocks in one switch session', async () => {
+    vi.mocked(prisma.internetBlock.findFirst).mockResolvedValue({ id: 1 } as never)
+    vi.mocked(prisma.internetBlock.updateMany).mockResolvedValue({ count: 1 })
     vi.mocked(prisma.internetBlock.findMany).mockResolvedValue([
       { id: 1, vlanId: 2146, lastError: null, room: { name: '146' } },
       { id: 2, vlanId: 2147, lastError: null, room: { name: '147' } },
@@ -193,8 +195,20 @@ describe('expireDueBlocks', () => {
     expect(actions()).toEqual(['expire', 'expire'])
   })
 
+  it('does not log a block a teacher released while the detach ran', async () => {
+    vi.mocked(prisma.internetBlock.findFirst).mockResolvedValue({ id: 1 } as never)
+    vi.mocked(prisma.internetBlock.updateMany).mockResolvedValue({ count: 0 })
+    vi.mocked(prisma.internetBlock.findMany).mockResolvedValue([
+      { id: 1, vlanId: 2146, lastError: null, room: { name: '146' } },
+    ] as never)
+    useSession(fakeSession())
+
+    expect(await expireDueBlocks(now)).toBe(0)
+    expect(actions()).toEqual([])
+  })
+
   it('does not touch the switch when nothing is due', async () => {
-    vi.mocked(prisma.internetBlock.findMany).mockResolvedValue([])
+    vi.mocked(prisma.internetBlock.findFirst).mockResolvedValue(null)
     expect(await expireDueBlocks(now)).toBe(0)
     expect(withSwitchSession).not.toHaveBeenCalled()
   })

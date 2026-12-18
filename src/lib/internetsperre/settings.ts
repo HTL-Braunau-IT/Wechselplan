@@ -118,6 +118,14 @@ export async function updateInternetsperreSettings(
     data.aclName = name
   }
 
+  // The stored password may only ever go to the switch it was entered for: a
+  // new address or certificate without a new password drops the old one.
+  const current = await readRow()
+  const retargeted =
+    (data.switchHost !== undefined && data.switchHost !== (current?.switchHost ?? null)) ||
+    (data.tlsFingerprint !== undefined && data.tlsFingerprint !== (current?.tlsFingerprint ?? null))
+  if (retargeted && !input.password && current?.passwordEnc) data.passwordEnc = null
+
   await prisma.internetsperreSettings.upsert({
     where: { id: SETTINGS_ID },
     create: { id: SETTINGS_ID, ...data },

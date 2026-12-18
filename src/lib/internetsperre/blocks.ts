@@ -289,26 +289,37 @@ export async function releaseBlock(roomId: number, actor: Actor): Promise<void> 
 /**
  * Detaches every block whose time is up, in one switch session. A failure only
  * records the error; the next tick tries again.
+ *
+ * The due list is read inside the switch queue, after any teacher's release
+ * that was queued first, and the final write only lands on a block that is
+ * still open — so a block released meanwhile is never re-labelled "expired".
  */
 export async function expireDueBlocks(now = new Date()): Promise<number> {
-  const due = await prisma.internetBlock.findMany({
+  const anyDue = await prisma.internetBlock.findFirst({
     where: { status: 'active', ...OPEN, endsAt: { lte: now } },
-    include: { room: { select: { name: true } } },
+    select: { id: true },
   })
-  if (due.length === 0) return 0
+  if (!anyDue) return 0
   const cfg = await loadSwitchConfig()
   if (!cfg) return 0
 
   let released = 0
-  await runExclusive(() =>
-    withSwitchSession(cfg, async session => {
+  let dueIds: number[] = []
+  await runExclusive(async () => {
+    const due = await prisma.internetBlock.findMany({
+      where: { status: 'active', ...OPEN, endsAt: { lte: new Date() } },
+      include: { room: { select: { name: true } } },
+    })
+    dueIds = due.map(b => b.id)
+    if (due.length === 0) return
+    await withSwitchSession(cfg, async session => {
       for (const block of due) {
         try {
           await session.detach(block.vlanId)
         } catch (error) {
           const message = errorMessage(error)
-          await prisma.internetBlock.update({
-            where: { id: block.id },
+          await prisma.internetBlock.updateMany({
+            where: { id: block.id, ...OPEN },
             data: { lastError: message },
           })
           if (block.lastError == null) {
@@ -323,10 +334,11 @@ export async function expireDueBlocks(now = new Date()): Promise<number> {
           }
           continue
         }
-        await prisma.internetBlock.update({
-          where: { id: block.id },
+        const { count } = await prisma.internetBlock.updateMany({
+          where: { id: block.id, status: 'active', ...OPEN },
           data: { status: 'ended', endedAt: new Date(), endReason: 'expired', lastError: null },
         })
+        if (count === 0) continue
         await logEvent({
           blockId: block.id,
           roomName: block.room.name,
@@ -336,14 +348,16 @@ export async function expireDueBlocks(now = new Date()): Promise<number> {
         })
         released++
       }
-    }),
-  ).catch(async error => {
-    // Login or connection failed: record it once per block, retry next tick.
-    const message = errorMessage(error)
-    await prisma.internetBlock.updateMany({
-      where: { id: { in: due.map(b => b.id) } },
-      data: { lastError: message },
     })
+  }).catch(async error => {
+    // Login or connection failed: record it on the blocks, retry next tick.
+    const message = errorMessage(error)
+    if (dueIds.length) {
+      await prisma.internetBlock.updateMany({
+        where: { id: { in: dueIds }, ...OPEN },
+        data: { lastError: message },
+      })
+    }
     if (!(error instanceof SwitchError)) throw error
   })
   return released
@@ -357,40 +371,55 @@ const STALE_PENDING_MS = 2 * 60 * 1000
  * is gone (the switch rebooted, someone removed it by hand) is attached again.
  * ACLs the app did not set are left alone — an admin may have set `matura` on
  * a room by hand for an exam.
+ *
+ * Blocks are read inside the switch queue and each one is re-read right before
+ * it is re-attached, so a block released or expired in the meantime is never
+ * put back on the switch.
  */
 export async function reconcile(now = new Date()): Promise<void> {
   await prisma.internetBlockEvent.deleteMany({
     where: { at: { lt: new Date(now.getTime() - EVENT_RETENTION_DAYS * 86400000) } },
   })
 
-  const open = await prisma.internetBlock.findMany({
-    where: { ...OPEN, status: { in: ['active', 'pending'] }, endsAt: { gt: now } },
-    include: { room: { select: { name: true } } },
-  })
-  if (open.length === 0) return
+  const anyOpen = await prisma.internetBlock.findFirst({ where: OPEN, select: { id: true } })
+  if (!anyOpen) return
   const cfg = await loadSwitchConfig()
   if (!cfg) return
 
-  await runExclusive(() =>
-    withSwitchSession(cfg, async session => {
+  await runExclusive(async () => {
+    const at = new Date()
+    const open = await prisma.internetBlock.findMany({
+      where: { ...OPEN, status: { in: ['active', 'pending'] }, endsAt: { gt: at } },
+      include: { room: { select: { name: true } } },
+    })
+    if (open.length === 0) return
+    await withSwitchSession(cfg, async session => {
       const states = await session.listVlanAcls()
       for (const block of open) {
         const state = states.get(block.vlanId)
         const attached = state?.exists === true && state.acl === 'ours'
         if (block.status === 'pending') {
-          if (now.getTime() - block.startedAt.getTime() < STALE_PENDING_MS) continue
-          await prisma.internetBlock.update({
-            where: { id: block.id },
+          if (at.getTime() - block.startedAt.getTime() < STALE_PENDING_MS) continue
+          await prisma.internetBlock.updateMany({
+            where: { id: block.id, status: 'pending', ...OPEN },
             data: attached
               ? { status: 'active' }
-              : { status: 'failed', endedAt: now, endReason: 'failed', lastError: 'Abgebrochen' },
+              : { status: 'failed', endedAt: at, endReason: 'failed', lastError: 'Abgebrochen' },
           })
           continue
         }
         if (attached) continue
+        const fresh = await prisma.internetBlock.findUnique({
+          where: { id: block.id },
+          select: { status: true, endedAt: true, endsAt: true },
+        })
+        if (fresh?.status !== 'active' || fresh.endedAt || fresh.endsAt <= new Date()) continue
         try {
           await session.attach(block.vlanId)
-          await prisma.internetBlock.update({ where: { id: block.id }, data: { lastError: null } })
+          await prisma.internetBlock.updateMany({
+            where: { id: block.id, ...OPEN },
+            data: { lastError: null },
+          })
           await logEvent({
             blockId: block.id,
             roomName: block.room.name,
@@ -399,14 +428,14 @@ export async function reconcile(now = new Date()): Promise<void> {
             actor: null,
           })
         } catch (error) {
-          await prisma.internetBlock.update({
-            where: { id: block.id },
+          await prisma.internetBlock.updateMany({
+            where: { id: block.id, ...OPEN },
             data: { lastError: errorMessage(error) },
           })
         }
       }
-    }),
-  )
+    })
+  })
 }
 
 /** Newest first. `actorId` limits the log to one teacher's own actions. */
