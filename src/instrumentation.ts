@@ -1,11 +1,10 @@
 // Sentry has been removed; this hook now only starts background workers.
 export async function register() {
-  // The Edge runtime has no Prisma and no node:tls; the worker is Node-only.
-  if (process.env.NEXT_RUNTIME !== 'nodejs') return
-  const { isInternetsperreEnabled } = await import('@/lib/internetsperre/config')
-  if (!isInternetsperreEnabled()) return
-  const { startInternetsperreWorker } = await import('@/lib/internetsperre/worker')
-  startInternetsperreWorker()
+  // Keep this exact `if` shape: Next.js replaces NEXT_RUNTIME at build time and
+  // drops the import from the Edge bundle, which has no node:tls or Prisma.
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    await import('./instrumentation-node')
+  }
 }
 
 // No-op error handler
