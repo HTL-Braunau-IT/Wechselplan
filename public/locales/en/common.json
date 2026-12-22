@@ -954,7 +954,21 @@
       "expire": "time up, released",
       "apply_failed": "block failed",
       "release_failed": "release failed",
-      "drift_fixed": "block restored on the switch"
+      "drift_fixed": "block restored on the switch",
+      "exempt": "exceptions changed"
+    },
+    "pcs": {
+      "toggle": "PCs",
+      "hint": "Ticked PCs keep internet access during the block.",
+      "noExemptions": "Exceptions are not set up on the switch yet.",
+      "notConfigured": "The PC list is not set up yet.",
+      "empty": "No PCs found for this room.",
+      "loadError": "Could not load the PCs.",
+      "teacher": "Teacher",
+      "online": "on",
+      "offline": "off",
+      "syncedAt": "As of {{time}}",
+      "syncError": "Baramundi: {{error}}"
     }
   }
 }

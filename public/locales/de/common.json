@@ -985,7 +985,21 @@
       "expire": "Zeit abgelaufen, freigegeben",
       "apply_failed": "Sperre fehlgeschlagen",
       "release_failed": "Freigabe fehlgeschlagen",
-      "drift_fixed": "Sperre am Switch wiederhergestellt"
+      "drift_fixed": "Sperre am Switch wiederhergestellt",
+      "exempt": "Ausnahmen geändert"
+    },
+    "pcs": {
+      "toggle": "PCs",
+      "hint": "Angehakte PCs behalten während der Sperre das Internet.",
+      "noExemptions": "Ausnahmen sind am Switch noch nicht eingerichtet.",
+      "notConfigured": "Die PC-Liste ist noch nicht eingerichtet.",
+      "empty": "Keine PCs für diesen Raum gefunden.",
+      "loadError": "PCs konnten nicht geladen werden.",
+      "teacher": "Lehrer",
+      "online": "ein",
+      "offline": "aus",
+      "syncedAt": "Stand {{time}}",
+      "syncError": "Baramundi: {{error}}"
     }
   }
 }

@@ -28,6 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { BaramundiCard } from './baramundi-card'
 import { BlockLog } from '@/app/internetsperre/_components/block-log'
 
 interface SettingsView {
@@ -37,6 +38,7 @@ interface SettingsView {
   hasPassword: boolean
   tlsFingerprint: string | null
   aclName: string
+  exemptGroup: string | null
   configured: boolean
 }
 
@@ -47,6 +49,8 @@ interface TestResult {
   firmware: string | null
   aclFound: boolean
   aclName: string
+  groupFound: boolean | null
+  aclUsesGroup: boolean | null
 }
 
 interface AdminRoom {
@@ -75,6 +79,7 @@ export function InternetsperreSettings() {
         description="Verbindung zum Core-Switch und die Zuordnung der Räume zu ihren VLANs."
       />
       <SwitchCard />
+      <BaramundiCard />
       <RoomVlanCard />
       <Card>
         <CardHeader>
@@ -100,6 +105,7 @@ function SwitchCard() {
     password: '',
     tlsFingerprint: '',
     aclName: 'matura',
+    exemptGroup: '',
   })
   const [hasPassword, setHasPassword] = useState(false)
   const [configured, setConfigured] = useState(false)
@@ -118,6 +124,7 @@ function SwitchCard() {
       password: '',
       tlsFingerprint: data.tlsFingerprint ?? '',
       aclName: data.aclName,
+      exemptGroup: data.exemptGroup ?? '',
     })
     setHasPassword(data.hasPassword)
     setConfigured(data.configured)
@@ -218,8 +225,9 @@ function SwitchCard() {
         </CardTitle>
         <CardDescription>
           Aruba AOS-CX, REST über HTTPS. Die App hängt die ACL nur an das VLAN-Interface eines Raums
-          (routed-in) und nimmt sie wieder ab — die ACL selbst wird am Switch gepflegt. Das Passwort
-          wird verschlüsselt gespeichert und nie angezeigt.
+          (routed-in) und nimmt sie wieder ab — die ACL selbst wird am Switch gepflegt. Nur die
+          Objektgruppe für Ausnahmen befüllt die App. Das Passwort wird verschlüsselt gespeichert
+          und nie angezeigt.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -245,6 +253,15 @@ function SwitchCard() {
               <div className="space-y-2">
                 <Label htmlFor="is-acl">ACL-Name</Label>
                 <Input id="is-acl" value={form.aclName} onChange={set('aclName')} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="is-group">Objektgruppe für Ausnahmen</Label>
+                <Input
+                  id="is-group"
+                  value={form.exemptGroup}
+                  onChange={set('exemptGroup')}
+                  placeholder="leer = keine Ausnahmen"
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="is-user">Benutzername</Label>
@@ -328,6 +345,20 @@ function SwitchCard() {
                   {test.aclFound
                     ? `ACL „${test.aclName}“ ist am Switch vorhanden.`
                     : `ACL „${test.aclName}“ wurde am Switch nicht gefunden.`}
+                  {test.groupFound === false && (
+                    <span className="block">
+                      Die Objektgruppe für Ausnahmen fehlt am Switch — kein PC kann ausgenommen
+                      werden.
+                    </span>
+                  )}
+                  {test.groupFound && test.aclUsesGroup === false && (
+                    <span className="block">
+                      Die ACL verwendet die Objektgruppe nicht — Ausnahmen haben keine Wirkung.
+                    </span>
+                  )}
+                  {test.groupFound && test.aclUsesGroup && (
+                    <span className="block">Die Objektgruppe ist in der ACL eingetragen.</span>
+                  )}
                 </AlertDescription>
               </Alert>
             )}

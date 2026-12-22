@@ -20,7 +20,9 @@ function detailText(event: BlockEventView): string | null {
   const d = event.detail as Record<string, unknown> | null
   if (!d) return null
   if (typeof d.error === 'string') return d.error
-  if (typeof d.minutes === 'number') return `${d.minutes} min`
+  const exempt = Array.isArray(d.exempt) ? `Online: ${d.exempt.join(', ') || '–'}` : null
+  if (typeof d.minutes === 'number') return [`${d.minutes} min`, exempt].filter(Boolean).join(' · ')
+  if (exempt) return exempt
   if (typeof d.startedBy === 'string') return `Sperre von ${d.startedBy}`
   return null
 }

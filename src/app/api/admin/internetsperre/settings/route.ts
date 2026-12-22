@@ -11,9 +11,23 @@ import {
 import { internetsperreErrorResponse } from '@/lib/internetsperre/http'
 
 const LOCATION = 'api/admin/internetsperre/settings'
-const FIELDS = ['switchHost', 'apiVersion', 'username', 'password', 'tlsFingerprint', 'aclName']
+const FIELDS = [
+  'switchHost',
+  'apiVersion',
+  'username',
+  'password',
+  'tlsFingerprint',
+  'aclName',
+  'exemptGroup',
+  'teacherPcSuffix',
+  'baramundiAddress',
+  'baramundiHost',
+  'baramundiUsername',
+  'baramundiPassword',
+  'baramundiFingerprint',
+]
 
-/** GET — the switch connection, without the password. */
+/** GET — the switch and baramundi connections, without the passwords. */
 export async function GET() {
   const gate = await requireAccess('admin')
   if (!gate.ok) return gate.response

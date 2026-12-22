@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { applyExemptions, resolveExemptPcIds } from '../pcs'
 import { loadSwitchConfig } from '../settings'
 import { withSwitchSession, SwitchError, type SwitchSession } from '../switch-client'
 import { expireDueBlocks, releaseBlock, startBlock } from '../blocks'
@@ -21,6 +22,12 @@ vi.mock('@/lib/prisma', () => ({
 
 vi.mock('../settings', () => ({ loadSwitchConfig: vi.fn() }))
 
+vi.mock('../pcs', () => ({
+  applyExemptions: vi.fn(async () => undefined),
+  resolveExemptPcIds: vi.fn(async () => ({ ids: [5], names: ['HTLPC-RE146-TE'] })),
+  exemptionError: (e: Error) => `Ausnahmen nicht gesetzt: ${e.message}`,
+}))
+
 vi.mock('../switch-client', async () => {
   const actual = await vi.importActual<typeof import('../switch-client')>('../switch-client')
   return { ...actual, withSwitchSession: vi.fn() }
@@ -33,6 +40,7 @@ const cfg = {
   password: 'p',
   tlsFingerprint: 'AA',
   aclName: 'matura',
+  exemptGroup: null,
 }
 const actor = { id: 7, name: 'M. Huber' }
 const now = new Date('2026-12-18T09:00:00Z')
@@ -77,7 +85,7 @@ describe('startBlock', () => {
     expect(session.attach).toHaveBeenCalledWith(2146)
     expect(prisma.internetBlock.update).toHaveBeenCalledWith({
       where: { id: 11 },
-      data: { status: 'active' },
+      data: { status: 'active', lastError: null },
     })
     expect(actions()).toEqual(['block'])
   })
@@ -98,6 +106,34 @@ describe('startBlock', () => {
       }),
     )
     expect(actions()).toEqual(['apply_failed'])
+  })
+
+  it('sets the exempt PCs before the ACL cuts the room off', async () => {
+    vi.mocked(loadSwitchConfig).mockResolvedValue({ ...cfg, exemptGroup: 'g' })
+    const order: string[] = []
+    vi.mocked(applyExemptions).mockImplementationOnce(async () => void order.push('exempt'))
+    useSession(fakeSession({ attach: vi.fn(async () => void order.push('attach')) }))
+
+    await startBlock(1, in30, actor, now, [5])
+
+    expect(order).toEqual(['exempt', 'attach'])
+    expect(vi.mocked(resolveExemptPcIds).mock.calls[0]![1]).toEqual([5])
+    expect(vi.mocked(prisma.internetBlock.create).mock.calls[0]![0].data.exemptPcIds).toEqual([5])
+  })
+
+  it('still blocks the room when only the exemptions fail', async () => {
+    vi.mocked(loadSwitchConfig).mockResolvedValue({ ...cfg, exemptGroup: 'g' })
+    vi.mocked(applyExemptions).mockRejectedValueOnce(new SwitchError('Objektgruppe fehlt'))
+    const session = fakeSession()
+    useSession(session)
+
+    await startBlock(1, in30, actor, now)
+
+    expect(session.attach).toHaveBeenCalledWith(2146)
+    expect(prisma.internetBlock.update).toHaveBeenCalledWith({
+      where: { id: 11 },
+      data: { status: 'active', lastError: 'Ausnahmen nicht gesetzt: Objektgruppe fehlt' },
+    })
   })
 
   it('rejects a second block of the same room', async () => {

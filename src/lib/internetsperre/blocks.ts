@@ -1,10 +1,13 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { EVENT_RETENTION_DAYS, MAX_BLOCK_MINUTES, MIN_BLOCK_MINUTES } from './config'
+import { InternetsperreError } from './errors'
+import { applyExemptions, exemptionError, resolveExemptPcIds } from './pcs'
 import { loadSwitchConfig, type SwitchConfig } from './settings'
-import { runExclusive, SwitchError, withSwitchSession } from './switch-client'
+import { runExclusive, SwitchError, withSwitchSession, type SwitchSession } from './switch-client'
 import type { BlockEventView, RoomWithBlock } from './types'
 
+export { InternetsperreError } from './errors'
 export type { BlockEventView, RoomWithBlock } from './types'
 
 /**
@@ -20,16 +23,6 @@ export type { BlockEventView, RoomWithBlock } from './types'
  * Every step writes an InternetBlockEvent, so the log shows who did what and
  * what the switch answered.
  */
-
-export class InternetsperreError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message)
-    this.name = 'InternetsperreError'
-  }
-}
 
 export interface Actor {
   /** Teacher id; null for an admin without a Teacher row. */
@@ -139,10 +132,15 @@ export async function startBlock(
   endsAt: Date,
   actor: Actor,
   now = new Date(),
+  selectedPcIds?: number[],
 ): Promise<void> {
   validateEnd(endsAt, now)
   const cfg = await requireSwitch()
   const room = await findBlockableRoom(roomId)
+
+  const exempt = cfg.exemptGroup
+    ? await resolveExemptPcIds(room, selectedPcIds)
+    : { ids: [], names: [] }
 
   let blockId: number
   try {
@@ -155,6 +153,7 @@ export async function startBlock(
         startedByName: actor.name,
         startedAt: now,
         endsAt,
+        exemptPcIds: exempt.ids,
       },
       select: { id: true },
     })
@@ -167,8 +166,15 @@ export async function startBlock(
     throw error
   }
 
+  let exemptError: string | null = null
   try {
-    await runExclusive(() => withSwitchSession(cfg, s => s.attach(room.vlanId)))
+    await runExclusive(() =>
+      withSwitchSession(cfg, async s => {
+        // Exemptions first, so a teacher's PC is not cut off for a moment.
+        exemptError = await tryApplyExemptions(cfg, s)
+        await s.attach(room.vlanId)
+      }),
+    )
   } catch (error) {
     const message = errorMessage(error)
     await prisma.internetBlock.update({
@@ -186,7 +192,10 @@ export async function startBlock(
     throw new InternetsperreError(`Sperre fehlgeschlagen: ${message}`, 502)
   }
 
-  await prisma.internetBlock.update({ where: { id: blockId }, data: { status: 'active' } })
+  await prisma.internetBlock.update({
+    where: { id: blockId },
+    data: { status: 'active', lastError: exemptError },
+  })
   await logEvent({
     blockId,
     roomName: room.name,
@@ -196,8 +205,54 @@ export async function startBlock(
     detail: {
       endsAt: endsAt.toISOString(),
       minutes: Math.round((endsAt.getTime() - now.getTime()) / 60000),
+      ...(exempt.names.length ? { exempt: exempt.names } : {}),
     },
   })
+}
+
+/**
+ * Sets the exempt PCs, returning the error instead of throwing: a room must
+ * still block (or open) when only the exemptions fail. The worker retries.
+ */
+async function tryApplyExemptions(
+  cfg: SwitchConfig,
+  session: SwitchSession,
+): Promise<string | null> {
+  try {
+    await applyExemptions(cfg, session)
+    return null
+  } catch (error) {
+    return exemptionError(error)
+  }
+}
+
+/** Changes which PCs keep internet in a room that is blocked right now. */
+export async function setExemptions(roomId: number, pcIds: number[], actor: Actor): Promise<void> {
+  const cfg = await requireSwitch()
+  if (!cfg.exemptGroup) throw new InternetsperreError('Ausnahmen sind nicht eingerichtet', 503)
+  const block = await findOpenBlock(roomId)
+  const exempt = await resolveExemptPcIds({ id: roomId, vlanId: block.vlanId }, pcIds)
+  const { count } = await prisma.internetBlock.updateMany({
+    where: { id: block.id, ...OPEN },
+    data: { exemptPcIds: exempt.ids },
+  })
+  if (count === 0) throw new InternetsperreError('Raum ist nicht gesperrt', 404)
+  await logEvent({
+    blockId: block.id,
+    roomName: block.room.name,
+    vlanId: block.vlanId,
+    action: 'exempt',
+    actor,
+    detail: { exempt: exempt.names },
+  })
+  const error = await runExclusive(() =>
+    withSwitchSession(cfg, s => tryApplyExemptions(cfg, s)),
+  ).catch(exemptionError)
+  await prisma.internetBlock.updateMany({
+    where: { id: block.id, ...OPEN },
+    data: { lastError: error },
+  })
+  if (error) throw new InternetsperreError(error, 502)
 }
 
 async function findOpenBlock(roomId: number) {

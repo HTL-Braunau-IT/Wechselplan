@@ -15,6 +15,27 @@ export interface RoomWithBlock {
   } | null
 }
 
+export interface RoomPc {
+  id: number
+  name: string
+  ip: string | null
+  /** Seen by the switch within the last few minutes. */
+  online: boolean
+  isTeacher: boolean
+  /** Keeps internet during the block; before a block, the default selection. */
+  exempt: boolean
+}
+
+export interface RoomPcsView {
+  /** False until an admin has set up baramundi. */
+  configured: boolean
+  /** False until the switch's object group is set: the list shows, ticks do nothing. */
+  canExempt: boolean
+  syncedAt: string | null
+  syncError: string | null
+  pcs: RoomPc[]
+}
+
 export interface BlockEventView {
   id: number
   at: string

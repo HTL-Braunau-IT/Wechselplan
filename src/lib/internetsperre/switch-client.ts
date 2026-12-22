@@ -1,12 +1,15 @@
+import { isIPv4 } from 'node:net'
+import { normalizeMac } from './pc-names'
 import { pinnedRequest, SwitchConnectionError, type PinnedResponse } from './pinned-https'
 import type { SwitchConfig } from './settings'
 
 /**
- * Aruba AOS-CX REST client for the one thing Internetsperre does: attach the
+ * Aruba AOS-CX REST client for what Internetsperre does: attach the
  * blocking ACL to a room's routed VLAN interface (`interface vlan N` →
  * `apply access-list ip <acl> routed-in`) and detach it again.
  *
- * The ACL itself is written by hand on the switch and never changed here. The
+ * The ACL itself is written by hand on the switch and never changed here; only
+ * the address object group it permits (exempt PCs) is filled by the app. The
  * write follows pyaoscx: read the interface's writable config, set
  * `aclv4_routed_in_cfg` (plus a new `_version` so the switch re-applies), PUT it
  * back. Nothing is saved to the startup config, so a reboot opens every room;
@@ -37,6 +40,17 @@ export interface SwitchSystemInfo {
   platform: string | null
   firmware: string | null
   aclFound: boolean
+  /** Null when no exempt group is configured. */
+  groupFound: boolean | null
+  /** Whether the ACL refers to the group; null when unknown. */
+  aclUsesGroup: boolean | null
+}
+
+/** One ARP entry on a VLAN interface. */
+export interface Neighbor {
+  mac: string
+  ip: string
+  vlanId: number
 }
 
 export interface SwitchSession {
@@ -47,6 +61,10 @@ export interface SwitchSession {
   attach(vlanId: number): Promise<void>
   /** Idempotent. Leaves a different ACL alone (someone set it by hand). */
   detach(vlanId: number): Promise<void>
+  /** IPv4 ARP entries on VLAN interfaces. */
+  listNeighbors(): Promise<Neighbor[]>
+  /** Idempotent. Replaces the group's addresses; the group must already exist. */
+  setGroupAddresses(group: string, addresses: string[]): Promise<void>
   systemInfo(): Promise<SwitchSystemInfo>
 }
 
@@ -74,6 +92,40 @@ export function classifyAcl(vlanId: number, value: unknown, aclName: string): Vl
   if (!name) return { vlanId, exists: true, acl: 'none' }
   if (name === aclName) return { vlanId, exists: true, acl: 'ours' }
   return { vlanId, exists: true, acl: 'other', otherAcl: name }
+}
+
+/** Rows of a `depth=2` collection, which is a list or an object keyed by index. */
+function collectionRows(data: unknown): Array<{ key: string; row: Record<string, unknown> }> {
+  if (Array.isArray(data)) {
+    return (data as Array<Record<string, unknown>>).map(row => ({ key: '', row }))
+  }
+  return Object.entries((data ?? {}) as Record<string, Record<string, unknown>>).map(
+    ([key, row]) => ({ key, row: row ?? {} }),
+  )
+}
+
+/**
+ * ARP entries from `/system/vrfs/<vrf>/neighbors`. The interface is taken from
+ * the `port` reference or, failing that, the "<ip>,<port>" key.
+ */
+export function parseNeighbors(data: unknown): Neighbor[] {
+  const out: Neighbor[] = []
+  for (const { key, row } of collectionRows(data)) {
+    const mac = normalizeMac(row.mac)
+    const ip = typeof row.ip_address === 'string' ? row.ip_address : (key.split(',')[0] ?? '')
+    const port = `${JSON.stringify(row.port ?? '')} ${decodeURIComponent(key)}`
+    const vlan = /\bvlan(\d+)\b/.exec(port)?.[1]
+    if (mac && vlan && isIPv4(ip)) out.push({ mac, ip, vlanId: Number(vlan) })
+  }
+  return out
+}
+
+/** Addresses in an object group's `cfg_addresses`, without the host mask. */
+export function groupAddresses(cfg: unknown): string[] {
+  return Object.values((cfg ?? {}) as Record<string, unknown>)
+    .filter((v): v is string => typeof v === 'string')
+    .map(v => v.replace(/\/(255\.255\.255\.255|32)$/, ''))
+    .sort()
 }
 
 function parseJson(res: PinnedResponse): unknown {
@@ -189,6 +241,46 @@ class AosCxSession implements SwitchSession {
     }
   }
 
+  async listNeighbors(): Promise<Neighbor[]> {
+    const res = await this.request(
+      'GET',
+      '/system/vrfs/default/neighbors?attributes=mac,ip_address,port&depth=2',
+    )
+    if (res.status !== 200) throw describeFailure(res, 'ARP-Tabelle lesen')
+    return parseNeighbors(parseJson(res))
+  }
+
+  private groupPath(group: string) {
+    return `/system/acl_object_groups/${encodeURIComponent(group)},ipv4`
+  }
+
+  private async readGroup(group: string): Promise<string[] | null> {
+    const res = await this.request('GET', `${this.groupPath(group)}?attributes=cfg_addresses`)
+    if (res.status === 404) return null
+    if (res.status !== 200) throw describeFailure(res, `Objektgruppe „${group}“ lesen`)
+    return groupAddresses((parseJson(res) as Record<string, unknown> | null)?.cfg_addresses)
+  }
+
+  async setGroupAddresses(group: string, addresses: string[]) {
+    const wanted = [...addresses].sort()
+    const current = await this.readGroup(group)
+    if (!current) throw new SwitchError(`Objektgruppe „${group}“ fehlt am Switch`)
+    if (current.join() === wanted.join()) return
+    const write = await this.request('PUT', this.groupPath(group), {
+      cfg_addresses: Object.fromEntries(
+        wanted.map((ip, i) => [String((i + 1) * 10), `${ip}/255.255.255.255`]),
+      ),
+      cfg_version: Date.now(),
+    })
+    if (write.status !== 200 && write.status !== 204) {
+      throw describeFailure(write, `Objektgruppe „${group}“ setzen`)
+    }
+    const after = await this.readGroup(group)
+    if (after?.join() !== wanted.join()) {
+      throw new SwitchError(`Switch bestätigt die Ausnahmen in „${group}“ nicht`)
+    }
+  }
+
   async systemInfo(): Promise<SwitchSystemInfo> {
     const sys = await this.request(
       'GET',
@@ -200,11 +292,27 @@ class AosCxSession implements SwitchSession {
       'GET',
       `/system/acls/${encodeURIComponent(this.cfg.aclName)},ipv4?attributes=name`,
     )
+    const group = this.cfg.exemptGroup
+    let groupFound: boolean | null = null
+    let aclUsesGroup: boolean | null = null
+    if (group) {
+      groupFound = (await this.readGroup(group)) !== null
+      const aces = await this.request(
+        'GET',
+        `/system/acls/${encodeURIComponent(this.cfg.aclName)},ipv4?attributes=cfg_aces&depth=2`,
+      )
+      if (aces.status === 200) {
+        const text = decodeURIComponent(aces.body.replace(/%(?![0-9a-fA-F]{2})/g, '%25'))
+        aclUsesGroup = text.includes(`${group},ipv4`) || text.includes(`"${group}"`)
+      }
+    }
     return {
       hostname: typeof info.hostname === 'string' ? info.hostname : null,
       platform: typeof info.platform_name === 'string' ? info.platform_name : null,
       firmware: typeof info.software_version === 'string' ? info.software_version : null,
       aclFound: acl.status === 200,
+      groupFound,
+      aclUsesGroup,
     }
   }
 }

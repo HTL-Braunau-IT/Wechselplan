@@ -337,6 +337,7 @@ model Room {
   updatedAt      DateTime            @updatedAt
   assignments    TeacherAssignment[]
   internetBlocks InternetBlock[]
+  networkPcs     NetworkPc[]
 
   @@index([name])
 }
@@ -971,22 +972,51 @@ model ErrorLog {
 // Admin → Internetsperre. The ACL itself is written by hand on the switch; the
 // app only attaches it to and detaches it from a room's VLAN interface.
 model InternetsperreSettings {
-  id             Int      @id @default(1)
-  switchHost     String? // e.g. 10.10.199.1
-  apiVersion     String   @default("v10.09") // AOS-CX REST version segment
-  username       String?
-  passwordEnc    String? // AES-256-GCM ciphertext (src/lib/crypto.ts)
+  id                   Int       @id @default(1)
+  switchHost           String? // e.g. 10.10.199.1
+  apiVersion           String    @default("v10.09") // AOS-CX REST version segment
+  username             String?
+  passwordEnc          String? // AES-256-GCM ciphertext (src/lib/crypto.ts)
   // SHA-256 fingerprint of the switch's (self-signed) HTTPS certificate. The
   // client refuses to talk to a switch whose certificate does not match.
-  tlsFingerprint String?
-  aclName        String   @default("matura")
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  tlsFingerprint       String?
+  aclName              String    @default("matura")
+  // Address object group on the switch that the ACL permits. The app keeps it
+  // filled with the exempt PCs' addresses; null turns exemptions off.
+  exemptGroup          String?
+  teacherPcSuffix      String    @default("-TE") // PC names ending so are exempt by default
+  baramundiAddress     String? // e.g. 10.10.10.32
+  baramundiHost        String? // Host header; bConnect answers 404 to a bare IP
+  baramundiUsername    String?
+  baramundiPasswordEnc String?
+  baramundiFingerprint String?
+  pcSyncAt             DateTime? // last successful PC list fetch
+  pcSyncError          String?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 }
 
 // One internet block of one room. Open while `endedAt` is null (a partial unique
 // index in the migration allows one open block per room). Names are snapshots so
 // the record survives a later rename or deactivation.
+// A school PC: name and MAC from baramundi, current address from the switch's
+// ARP table. A cache, refilled every few minutes.
+model NetworkPc {
+  id        Int       @id @default(autoincrement())
+  guid      String    @unique // baramundi endpoint id
+  name      String
+  macs      String[] // upper-case hex, no separators
+  roomId    Int? // derived from the name
+  room      Room?     @relation(fields: [roomId], references: [id], onDelete: SetNull)
+  ip        String? // last address seen in a room VLAN
+  vlanId    Int? // the room VLAN it was seen in
+  ipSeenAt  DateTime?
+  updatedAt DateTime  @updatedAt
+
+  @@index([roomId])
+  @@index([vlanId])
+}
+
 model InternetBlock {
   id            Int                  @id @default(autoincrement())
   roomId        Int
@@ -1001,6 +1031,7 @@ model InternetBlock {
   endedByName   String? // null when the timer ended it
   endReason     String? // "manual" | "expired" | "failed"
   lastError     String?
+  exemptPcIds   Int[]                @default([]) // NetworkPc ids that keep internet
   events        InternetBlockEvent[]
 
   @@index([roomId, endedAt])

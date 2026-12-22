@@ -4,13 +4,21 @@ import { NextResponse } from 'next/server'
 import { requireAccess } from '@/lib/api-guard'
 import { internetsperreDisabled, isInternetsperreEnabled } from '@/lib/internetsperre/config'
 import { extendBlock, releaseBlock, startBlock } from '@/lib/internetsperre/blocks'
-import { internetsperreErrorResponse, parseRoomId, resolveActor } from '@/lib/internetsperre/http'
+import {
+  internetsperreErrorResponse,
+  parsePcIds,
+  parseRoomId,
+  resolveActor,
+} from '@/lib/internetsperre/http'
 
 type Params = { params: Promise<{ roomId: string }> }
 
 const LOCATION = 'api/internetsperre/rooms/[roomId]'
 
-/** POST — block the room until `until` (ISO timestamp). */
+/**
+ * POST — block the room until `until` (ISO timestamp). `exemptPcIds` keep
+ * internet; left out, the teacher PCs do.
+ */
 export async function POST(request: Request, { params }: Params) {
   const gate = await requireAccess('staff')
   if (!gate.ok) return gate.response
@@ -19,12 +27,21 @@ export async function POST(request: Request, { params }: Params) {
   try {
     const roomId = parseRoomId((await params).roomId)
     if (roomId == null) return NextResponse.json({ error: 'Ungültiger Raum' }, { status: 400 })
-    const body = (await request.json().catch(() => null)) as { until?: unknown } | null
+    const body = (await request.json().catch(() => null)) as {
+      until?: unknown
+      exemptPcIds?: unknown
+    } | null
     const until = typeof body?.until === 'string' ? new Date(body.until) : null
     if (!until || Number.isNaN(until.getTime())) {
       return NextResponse.json({ error: 'Endzeit fehlt' }, { status: 400 })
     }
-    await startBlock(roomId, until, await resolveActor(gate.session))
+    let exemptPcIds: number[] | undefined
+    if (body?.exemptPcIds !== undefined) {
+      const ids = parsePcIds(body.exemptPcIds)
+      if (!ids) return NextResponse.json({ error: 'Ungültige PC-Auswahl' }, { status: 400 })
+      exemptPcIds = ids
+    }
+    await startBlock(roomId, until, await resolveActor(gate.session), new Date(), exemptPcIds)
     return NextResponse.json({ ok: true })
   } catch (error) {
     return internetsperreErrorResponse(error, LOCATION)

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { AlertCircle, GlobeLock, Lock, LockOpen, Plus, Search } from 'lucide-react'
+import { AlertCircle, GlobeLock, Lock, LockOpen, Monitor, Plus, Search } from 'lucide-react'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -17,6 +17,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { cn } from '@/lib/utils'
 import type { InternetsperreOverview, RoomWithBlock } from '@/lib/internetsperre/types'
 import { BlockLog } from './_components/block-log'
+import { RoomPcs } from './_components/room-pcs'
 import { blockPresets, formatClock, formatRemaining } from './_components/presets'
 
 const OVERVIEW_KEY = ['internetsperre', 'overview'] as const
@@ -53,6 +54,9 @@ export default function InternetsperrePage() {
   const now = useNow()
   const [search, setSearch] = useState('')
   const [openRoomId, setOpenRoomId] = useState<number | null>(null)
+  const [pcsRoomId, setPcsRoomId] = useState<number | null>(null)
+  // Which PCs keep internet in the next block, per room; absent = teacher PCs.
+  const [selections, setSelections] = useState<Record<number, number[]>>({})
   const [busyRoomId, setBusyRoomId] = useState<number | null>(null)
 
   const { data, isLoading, isError } = useQuery<InternetsperreOverview>({
@@ -91,7 +95,14 @@ export default function InternetsperrePage() {
   const block = (room: RoomWithBlock, until: Date) =>
     run(
       room,
-      () => send(`/api/internetsperre/rooms/${room.id}`, 'POST', { until: until.toISOString() }),
+      async () => {
+        await send(`/api/internetsperre/rooms/${room.id}`, 'POST', {
+          until: until.toISOString(),
+          exemptPcIds: selections[room.id],
+        })
+        // The next block starts from the defaults again.
+        setSelections(({ [room.id]: _used, ...rest }) => rest)
+      },
       t('internetsperre.blockedToast', { room: room.name, time: formatClock(until) }),
     )
   const extend = (room: RoomWithBlock) =>
@@ -196,6 +207,15 @@ export default function InternetsperrePage() {
                           </div>
                         )}
 
+                        {(pcsRoomId === room.id || openRoomId === room.id) && (
+                          <RoomPcs
+                            roomId={room.id}
+                            blocked={Boolean(b)}
+                            selected={selections[room.id]}
+                            onSelect={ids => setSelections(s => ({ ...s, [room.id]: ids }))}
+                          />
+                        )}
+
                         <div className="mt-auto flex flex-wrap gap-2">
                           {b ? (
                             <>
@@ -250,6 +270,16 @@ export default function InternetsperrePage() {
                             >
                               <Lock className="mr-1 h-4 w-4" />
                               {t('internetsperre.block')}
+                            </Button>
+                          )}
+                          {openRoomId !== room.id && (
+                            <Button
+                              variant="ghost"
+                              aria-expanded={pcsRoomId === room.id}
+                              onClick={() => setPcsRoomId(id => (id === room.id ? null : room.id))}
+                            >
+                              <Monitor className="mr-1 h-4 w-4" />
+                              {t('internetsperre.pcs.toggle')}
                             </Button>
                           )}
                         </div>

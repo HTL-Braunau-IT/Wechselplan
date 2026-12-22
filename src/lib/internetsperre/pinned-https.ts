@@ -32,7 +32,12 @@ export function formatFingerprint(fingerprint: string): string {
   return (normalizeFingerprint(fingerprint).match(/.{2}/g) ?? []).join(':')
 }
 
-function openTls(host: string, port: number, timeoutMs: number): Promise<tls.TLSSocket> {
+function openTls(
+  host: string,
+  port: number,
+  timeoutMs: number,
+  peer = 'Switch',
+): Promise<tls.TLSSocket> {
   return new Promise((resolve, reject) => {
     const socket = tls.connect({
       host,
@@ -43,7 +48,7 @@ function openTls(host: string, port: number, timeoutMs: number): Promise<tls.TLS
     })
     const timer = setTimeout(() => {
       socket.destroy()
-      reject(new SwitchConnectionError(`Switch ${host} antwortet nicht (Zeitüberschreitung)`))
+      reject(new SwitchConnectionError(`${peer} ${host} antwortet nicht (Zeitüberschreitung)`))
     }, timeoutMs)
     socket.once('secureConnect', () => {
       clearTimeout(timer)
@@ -51,7 +56,7 @@ function openTls(host: string, port: number, timeoutMs: number): Promise<tls.TLS
     })
     socket.once('error', error => {
       clearTimeout(timer)
-      reject(new SwitchConnectionError(`Switch ${host} nicht erreichbar: ${error.message}`))
+      reject(new SwitchConnectionError(`${peer} ${host} nicht erreichbar: ${error.message}`))
     })
   })
 }
@@ -71,7 +76,8 @@ export async function readPeerCertificate(
   const socket = await openTls(host, port, timeoutMs)
   try {
     const cert = socket.getPeerCertificate()
-    if (!cert?.fingerprint256) throw new SwitchConnectionError('Switch liefert kein Zertifikat')
+    if (!cert?.fingerprint256)
+      throw new SwitchConnectionError('Gegenstelle liefert kein Zertifikat')
     const cn = cert.subject?.CN
     return {
       fingerprint: formatFingerprint(cert.fingerprint256),
@@ -85,6 +91,8 @@ export async function readPeerCertificate(
 
 export interface PinnedRequest {
   host: string
+  /** What the peer is called in error messages; default "Switch". */
+  peer?: string
   port?: number
   fingerprint: string
   method: string
@@ -103,15 +111,16 @@ export interface PinnedResponse {
 export async function pinnedRequest(req: PinnedRequest): Promise<PinnedResponse> {
   const port = req.port ?? 443
   const timeoutMs = req.timeoutMs ?? DEFAULT_TIMEOUT_MS
+  const peer = req.peer ?? 'Switch'
   const expected = normalizeFingerprint(req.fingerprint)
   if (!expected) throw new SwitchConnectionError('Kein Zertifikats-Fingerprint hinterlegt')
 
-  const socket = await openTls(req.host, port, timeoutMs)
+  const socket = await openTls(req.host, port, timeoutMs, peer)
   const actual = normalizeFingerprint(socket.getPeerCertificate()?.fingerprint256 ?? '')
   if (actual !== expected) {
     socket.destroy()
     throw new SwitchConnectionError(
-      'Zertifikat des Switches passt nicht zum hinterlegten Fingerprint — Verbindung abgebrochen',
+      `Zertifikat passt nicht zum hinterlegten Fingerprint (${peer}) — Verbindung abgebrochen`,
     )
   }
 
@@ -147,7 +156,7 @@ export async function pinnedRequest(req: PinnedRequest): Promise<PinnedResponse>
       },
     )
     request.setTimeout(timeoutMs, () => {
-      request.destroy(new SwitchConnectionError('Switch antwortet nicht (Zeitüberschreitung)'))
+      request.destroy(new SwitchConnectionError(`${peer} antwortet nicht (Zeitüberschreitung)`))
     })
     request.on('error', error => {
       socket.destroy()

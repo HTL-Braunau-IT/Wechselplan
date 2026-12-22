@@ -6,15 +6,22 @@ to the room's routed VLAN interface on an Aruba AOS-CX core switch
 detaches it when the time is up. Every step is written to an audit log.
 
 The ACL is written by hand on the switch and never edited by the app. It should
-allow the school servers (DHCP, DNS, AD, print server) and drop everything else,
-for example:
+allow the exempt PCs' object group and the school servers (DHCP, DNS, AD, print
+server) and drop everything else, for example:
 
 ```
-access-list ip matura
-    10 permit icmp any any
-    20 permit any any <server-subnet>/<mask>
-    30 deny any any any
+object-group ip address internetsperre-ausnahmen
+    10 192.0.2.1
+
+access-list ip internetsperre
+    10 permit any internetsperre-ausnahmen any
+    20 permit icmp any any
+    30 permit any any <server-subnet>/<mask>
+    40 deny any any any
 ```
+
+The object group is optional (setting `exemptGroup`); without it no PC can be
+exempt. The app replaces its addresses and never creates it.
 
 Logic lives in `src/lib/internetsperre/`:
 
@@ -25,6 +32,8 @@ Logic lives in `src/lib/internetsperre/`:
 | `pinned-https.ts`  | HTTPS to the self-signed switch, pinned by SHA-256 certificate fingerprint |
 | `switch-client.ts` | AOS-CX REST: login, attach/detach, read state, logout; one call at a time  |
 | `blocks.ts`        | start / extend / release, expiry, drift repair, the log                    |
+| `baramundi.ts`     | reads PC names and MACs from bConnect (v2, falling back to v1.1)           |
+| `pcs.ts`           | PC list, current addresses from ARP, the exempt PCs' object group          |
 | `worker.ts`        | 30 s timer started from `src/instrumentation.ts`                           |
 
 ## Module switch
@@ -47,6 +56,21 @@ link, no worker, and every route below answers **503**.
    worker keeps retrying (**502** to the caller).
 
 Switch calls are serialised in-process, which assumes a single app instance.
+
+## PCs and exemptions
+
+Every 3 min the worker reads all Windows endpoints from baramundi into
+`NetworkPc` and the ARP table from the switch, which maps each MAC to its
+current address and room VLAN. A PC belongs to the room it was last seen in,
+else to the one its name says (`HTLPC-RE146-TE` → `146`).
+
+`InternetBlock.exemptPcIds` holds the PCs that keep internet. Names ending in
+`teacherPcSuffix` (default `-TE`) are preselected. Exemptions end with the
+block. While any room is blocked, the object group is refreshed every 30 s, so a
+PC switched on late or given a new address is picked up. An address counts only
+inside the blocked room's VLAN, and is dropped once ARP shows it on another
+machine. If only the exemptions fail, the room is still blocked and `lastError`
+says so.
 
 ## Teacher routes (`staff`)
 
@@ -85,7 +109,8 @@ values, for "until HH:MM" presets computed in the browser's local time.
 
 ### `POST /api/internetsperre/rooms/[roomId]`
 
-Body `{ "until": "<ISO timestamp>" }`. 5 min to 10 h from now. → `{ ok: true }`;
+Body `{ "until": "<ISO timestamp>", "exemptPcIds": [5] }`. 5 min to 10 h from now.
+`exemptPcIds` is optional; left out, the teacher PCs stay online. → `{ ok: true }`;
 400 / 404 (no VLAN) / 409 (already blocked) / 502 (switch) / 503 (not set up).
 
 ### `PATCH /api/internetsperre/rooms/[roomId]`
@@ -98,23 +123,35 @@ may not lie more than 10 h ahead.
 Releases now. When a teacher releases a colleague's block, the log entry's
 `detail.startedBy` names the colleague.
 
+### `GET /api/internetsperre/rooms/[roomId]/pcs`
+
+`{ configured, canExempt, syncedAt, syncError, pcs: [{ id, name, ip, online, isTeacher, exempt }] }`.
+Without a running block, `exempt` is the default selection.
+
+### `PUT /api/internetsperre/rooms/[roomId]/pcs`
+
+Body `{ "pcIds": [5] }` replaces the exempt PCs of the running block. PCs of
+other rooms are ignored. 404 when the room is not blocked, 502 when the switch
+refuses (the worker retries).
+
 ### `GET /api/internetsperre/log?limit=100`
 
 `{ events: [{ id, at, action, roomName, vlanId, actorName, detail }] }`, newest
 first, up to 500. Admins get every event; a teacher only their own. Actions:
 `block`, `extend`, `release`, `expire`, `apply_failed`, `release_failed`,
-`drift_fixed`. Events older than 400 days are pruned.
+`drift_fixed`, `exempt`. Events older than 400 days are pruned.
 
 ## Admin routes (`admin`, under `/api/admin`)
 
-| Route                                          | Does                                                                                         |
-| ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `GET/PUT /api/admin/internetsperre/settings`   | `switchHost`, `apiVersion`, `username`, `password` (write-only), `tlsFingerprint`, `aclName` |
-| `POST /api/admin/internetsperre/fingerprint`   | `{ host }` → the switch certificate's SHA-256 fingerprint, CN, expiry                        |
-| `POST /api/admin/internetsperre/test`          | logs in, returns hostname/platform/firmware and whether the ACL exists                       |
-| `GET /api/admin/internetsperre/rooms`          | every room with `vlanId` and `blocked`                                                       |
-| `PUT /api/admin/internetsperre/rooms/[roomId]` | `{ vlanId: 1–4094 \| null }`; 409 if the VLAN is taken or the room is blocked                |
-| `GET /api/admin/internetsperre/vlan-status`    | `{ vlans: { "<id>": { exists, acl: none\|ours\|other } } }` read live from the switch        |
+| Route                                           | Does                                                                                                                                                                                                           |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET/PUT /api/admin/internetsperre/settings`    | `switchHost`, `apiVersion`, `username`, `password` (write-only), `tlsFingerprint`, `aclName`, `exemptGroup`, `teacherPcSuffix`, `baramundi{Address,Host,Username,Password,Fingerprint}`; no username = API key |
+| `POST /api/admin/internetsperre/fingerprint`    | `{ host }` → the switch certificate's SHA-256 fingerprint, CN, expiry                                                                                                                                          |
+| `POST /api/admin/internetsperre/test`           | logs in, returns hostname/platform/firmware and whether the ACL exists                                                                                                                                         |
+| `POST /api/admin/internetsperre/baramundi-test` | fetches the PC list now → `{ total, withMac, withRoom, teacherPcs }`                                                                                                                                           |
+| `GET /api/admin/internetsperre/rooms`           | every room with `vlanId` and `blocked`                                                                                                                                                                         |
+| `PUT /api/admin/internetsperre/rooms/[roomId]`  | `{ vlanId: 1–4094 \| null }`; 409 if the VLAN is taken or the room is blocked                                                                                                                                  |
+| `GET /api/admin/internetsperre/vlan-status`     | `{ vlans: { "<id>": { exists, acl: none\|ours\|other } } }` read live from the switch                                                                                                                          |
 
 ## Switch account
 
