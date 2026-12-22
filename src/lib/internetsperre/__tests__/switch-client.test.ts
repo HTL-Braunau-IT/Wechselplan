@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { aclNameFromReference, classifyAcl } from '../switch-client'
 import { formatFingerprint, normalizeFingerprint } from '../pinned-https'
 
@@ -46,5 +46,23 @@ describe('fingerprints', () => {
   it('compares regardless of case and separators', () => {
     expect(normalizeFingerprint('ab:cd:ef')).toBe(normalizeFingerprint('ABCDEF'))
     expect(formatFingerprint('abcdef')).toBe('AB:CD:EF')
+  })
+})
+
+describe('runExclusive', () => {
+  it('serialises calls across separately loaded copies of the module', async () => {
+    const a = await import('../switch-client')
+    vi.resetModules()
+    const b = await import('../switch-client')
+    expect(b.runExclusive).not.toBe(a.runExclusive)
+
+    const order: string[] = []
+    const first = a.runExclusive(async () => {
+      await new Promise(resolve => setTimeout(resolve, 20))
+      order.push('worker')
+    })
+    const second = b.runExclusive(async () => void order.push('route'))
+    await Promise.all([first, second])
+    expect(order).toEqual(['worker', 'route'])
   })
 })

@@ -2,6 +2,7 @@ import { isIPv4 } from 'node:net'
 import { normalizeMac } from './pc-names'
 import { pinnedRequest, SwitchConnectionError, type PinnedResponse } from './pinned-https'
 import type { SwitchConfig } from './settings'
+import { shared } from './shared-state'
 
 /**
  * Aruba AOS-CX REST client for what Internetsperre does: attach the
@@ -375,10 +376,8 @@ export async function withSwitchSession<T>(
  * clicks would otherwise race for the few REST sessions and could interleave a
  * read-modify-write of the same interface.
  */
-let queue: Promise<unknown> = Promise.resolve()
-
 export function runExclusive<T>(fn: () => Promise<T>): Promise<T> {
-  const next = queue.then(fn, fn)
-  queue = next.catch(() => undefined)
+  const next = shared.queue.then(fn, fn)
+  shared.queue = next.catch(() => undefined)
   return next
 }

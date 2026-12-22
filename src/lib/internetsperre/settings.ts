@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { decryptSecret, encryptSecret } from '@/lib/crypto'
 import { formatFingerprint, normalizeFingerprint } from './pinned-https'
+import { shared } from './shared-state'
 
 const SETTINGS_ID = 1
 
@@ -251,6 +252,8 @@ export async function updateInternetsperreSettings(
     if (open > 0) {
       throw new InternetsperreSettingsError('Objektgruppe erst ändern, wenn kein Raum gesperrt ist')
     }
+    // Have the worker empty the newly named group as well.
+    shared.groupMayHoldAddresses = true
   }
   const changed = (key: RetargetKey) =>
     data[key] !== undefined && data[key] !== (current?.[key] ?? null)

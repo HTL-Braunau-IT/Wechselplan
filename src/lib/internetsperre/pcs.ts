@@ -4,6 +4,7 @@ import { InternetsperreError } from './errors'
 import { isTeacherPc, roomIdFromPcName } from './pc-names'
 import { getTeacherPcSuffix, loadBaramundiConfig, loadSwitchConfig, recordPcSync } from './settings'
 import type { SwitchConfig } from './settings'
+import { shared } from './shared-state'
 import { runExclusive, withSwitchSession, type Neighbor, type SwitchSession } from './switch-client'
 import type { RoomPc } from './types'
 
@@ -128,12 +129,6 @@ export async function exemptAddresses(now = new Date()): Promise<string[]> {
   return [...new Set(addresses)].sort()
 }
 
-/**
- * Whether the switch's group may still permit a PC. Starts true, so a restart
- * cleans up too; the worker empties the group once no block is open.
- */
-let groupMayHoldAddresses = true
-
 /** Re-reads ARP and brings the object group in line. Call inside `runExclusive`. */
 export async function applyExemptions(cfg: SwitchConfig, session: SwitchSession): Promise<void> {
   if (!cfg.exemptGroup) return
@@ -145,9 +140,9 @@ export async function applyExemptions(cfg: SwitchConfig, session: SwitchSession)
     .then(() => null)
     .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
   const addresses = await exemptAddresses()
-  groupMayHoldAddresses = true
+  shared.groupMayHoldAddresses = true
   await session.setGroupAddresses(cfg.exemptGroup, addresses.length ? addresses : [PLACEHOLDER_IP])
-  groupMayHoldAddresses = addresses.length > 0
+  shared.groupMayHoldAddresses = addresses.length > 0
   if (arpError) throw arpError
 }
 
@@ -160,7 +155,7 @@ export async function refreshExemptions(): Promise<void> {
     where: { endedAt: null },
     select: { id: true },
   })
-  if (!anyOpen && !groupMayHoldAddresses) return
+  if (!anyOpen && !shared.groupMayHoldAddresses) return
   const cfg = await loadSwitchConfig()
   if (!cfg?.exemptGroup) return
   const open = { endedAt: null }
