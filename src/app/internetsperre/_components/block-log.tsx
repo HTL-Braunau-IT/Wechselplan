@@ -21,7 +21,8 @@ function detailText(event: BlockEventView): string | null {
   if (!d) return null
   if (typeof d.error === 'string') return d.error
   const exempt = Array.isArray(d.exempt) ? `Online: ${d.exempt.join(', ') || '–'}` : null
-  if (typeof d.minutes === 'number') return [`${d.minutes} min`, exempt].filter(Boolean).join(' · ')
+  if (typeof d.minutes === 'number')
+    return [`${d.minutes} min`, exempt, d.exemptError].filter(Boolean).join(' · ')
   if (exempt) return exempt
   if (typeof d.startedBy === 'string') return `Sperre von ${d.startedBy}`
   return null

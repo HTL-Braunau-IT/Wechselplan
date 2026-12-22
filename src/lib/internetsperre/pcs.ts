@@ -128,21 +128,39 @@ export async function exemptAddresses(now = new Date()): Promise<string[]> {
   return [...new Set(addresses)].sort()
 }
 
+/**
+ * Whether the switch's group may still permit a PC. Starts true, so a restart
+ * cleans up too; the worker empties the group once no block is open.
+ */
+let groupMayHoldAddresses = true
+
 /** Re-reads ARP and brings the object group in line. Call inside `runExclusive`. */
 export async function applyExemptions(cfg: SwitchConfig, session: SwitchSession): Promise<void> {
   if (!cfg.exemptGroup) return
-  await applyNeighbors(await session.listNeighbors())
+  // Without a fresh ARP table the group is still rewritten from the last known
+  // addresses: leftovers of an earlier block must not survive a read error.
+  const arpError = await session
+    .listNeighbors()
+    .then(neighbors => applyNeighbors(neighbors))
+    .then(() => null)
+    .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
   const addresses = await exemptAddresses()
+  groupMayHoldAddresses = true
   await session.setGroupAddresses(cfg.exemptGroup, addresses.length ? addresses : [PLACEHOLDER_IP])
+  groupMayHoldAddresses = addresses.length > 0
+  if (arpError) throw arpError
 }
 
-/** Worker: keeps exempt PCs online while a room is blocked (new DHCP address, PC started late). */
+/**
+ * Worker: keeps exempt PCs online while a room is blocked (new DHCP address, PC
+ * started late), and empties the group after the last block, retrying until done.
+ */
 export async function refreshExemptions(): Promise<void> {
   const anyOpen = await prisma.internetBlock.findFirst({
     where: { endedAt: null },
     select: { id: true },
   })
-  if (!anyOpen) return
+  if (!anyOpen && !groupMayHoldAddresses) return
   const cfg = await loadSwitchConfig()
   if (!cfg?.exemptGroup) return
   const open = { endedAt: null }

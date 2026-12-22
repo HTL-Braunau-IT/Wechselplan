@@ -2,15 +2,33 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { prisma } from '@/lib/prisma'
 import { parseEndpoints } from '../baramundi'
 import { isTeacherPc, normalizeMac, roomIdFromPcName } from '../pc-names'
-import { applyExemptions, applyNeighbors, exemptAddresses, PLACEHOLDER_IP } from '../pcs'
-import { groupAddresses, parseNeighbors, type SwitchSession } from '../switch-client'
+import {
+  applyExemptions,
+  applyNeighbors,
+  exemptAddresses,
+  PLACEHOLDER_IP,
+  refreshExemptions,
+} from '../pcs'
+import { loadSwitchConfig } from '../settings'
+import {
+  groupAddresses,
+  parseNeighbors,
+  withSwitchSession,
+  type SwitchSession,
+} from '../switch-client'
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     room: { findMany: vi.fn() },
     networkPc: { findMany: vi.fn(), updateMany: vi.fn() },
-    internetBlock: { findMany: vi.fn() },
+    internetBlock: { findMany: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() },
   },
+}))
+
+vi.mock('../settings', () => ({ loadSwitchConfig: vi.fn() }))
+vi.mock('../switch-client', async () => ({
+  ...(await vi.importActual<typeof import('../switch-client')>('../switch-client')),
+  withSwitchSession: vi.fn(),
 }))
 
 const now = new Date('2026-12-22T09:00:00Z')
@@ -159,5 +177,40 @@ describe('exemptions', () => {
     }
     await applyExemptions({ exemptGroup: 'g' } as never, session as unknown as SwitchSession)
     expect(session.setGroupAddresses).toHaveBeenCalledWith('g', [PLACEHOLDER_IP])
+  })
+
+  it('still replaces leftovers of an earlier block when ARP cannot be read', async () => {
+    vi.mocked(prisma.internetBlock.findMany).mockResolvedValue([] as never)
+    const session = {
+      listNeighbors: vi.fn(async () => {
+        throw new Error('ARP')
+      }),
+      setGroupAddresses: vi.fn(async () => undefined),
+    }
+    await expect(
+      applyExemptions({ exemptGroup: 'g' } as never, session as unknown as SwitchSession),
+    ).rejects.toThrow('ARP')
+    expect(session.setGroupAddresses).toHaveBeenCalledWith('g', [PLACEHOLDER_IP])
+  })
+
+  it('empties the group after the last block, retrying until it worked', async () => {
+    vi.mocked(loadSwitchConfig).mockResolvedValue({ exemptGroup: 'g' } as never)
+    vi.mocked(prisma.internetBlock.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.networkPc.findMany).mockResolvedValue([] as never)
+    vi.mocked(prisma.internetBlock.findFirst).mockResolvedValue(null)
+    const setGroupAddresses = vi.fn().mockRejectedValueOnce(new Error('down'))
+    const session = { listNeighbors: vi.fn(async () => []), setGroupAddresses }
+    vi.mocked(withSwitchSession).mockImplementation(async (_cfg, fn) =>
+      fn(session as unknown as SwitchSession),
+    )
+    // A failed write leaves the group suspect whatever ran before.
+    await expect(
+      applyExemptions({ exemptGroup: 'g' } as never, session as unknown as SwitchSession),
+    ).rejects.toThrow('down')
+
+    await refreshExemptions()
+    expect(setGroupAddresses).toHaveBeenLastCalledWith('g', [PLACEHOLDER_IP])
+    await refreshExemptions()
+    expect(setGroupAddresses).toHaveBeenCalledTimes(2)
   })
 })

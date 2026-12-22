@@ -245,6 +245,13 @@ export async function updateInternetsperreSettings(
   // A stored password may only ever go to the server it was entered for: a new
   // address or certificate without a new password drops the old one.
   const current = await readRow()
+  if (data.exemptGroup !== undefined && data.exemptGroup !== (current?.exemptGroup ?? null)) {
+    // The old group would keep its PCs, and nothing would empty it any more.
+    const open = await prisma.internetBlock.count({ where: { endedAt: null } })
+    if (open > 0) {
+      throw new InternetsperreSettingsError('Objektgruppe erst ändern, wenn kein Raum gesperrt ist')
+    }
+  }
   const changed = (key: RetargetKey) =>
     data[key] !== undefined && data[key] !== (current?.[key] ?? null)
   if ((changed('switchHost') || changed('tlsFingerprint')) && !input.password) {

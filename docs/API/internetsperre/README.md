@@ -69,7 +69,8 @@ else to the one its name says (`HTLPC-RE146-TE` → `146`).
 block. While any room is blocked, the object group is refreshed every 30 s, so a
 PC switched on late or given a new address is picked up. An address counts only
 inside the blocked room's VLAN, and is dropped once ARP shows it on another
-machine. If only the exemptions fail, the room is still blocked and `lastError`
+machine. After the last block the worker empties the group (retrying until the
+switch confirms), so no old exemption reaches the next block. If only the exemptions fail, the room is still blocked and `lastError`
 says so.
 
 ## Teacher routes (`staff`)

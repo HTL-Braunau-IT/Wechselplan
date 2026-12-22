@@ -206,6 +206,7 @@ export async function startBlock(
       endsAt: endsAt.toISOString(),
       minutes: Math.round((endsAt.getTime() - now.getTime()) / 60000),
       ...(exempt.names.length ? { exempt: exempt.names } : {}),
+      ...(exemptError ? { exemptError } : {}),
     },
   })
 }
