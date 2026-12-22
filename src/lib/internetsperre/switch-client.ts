@@ -20,6 +20,8 @@ import { shared } from './shared-state'
  * explorer (https://<switch>/api/) when the firmware's API version changes.
  */
 
+/** The core switch needs around 8 s to answer with its whole ARP table. */
+const NEIGHBORS_TIMEOUT_MS = 40_000
 const ACL_ATTR = 'aclv4_routed_in_cfg'
 const ACL_VERSION_ATTR = 'aclv4_routed_in_cfg_version'
 
@@ -154,7 +156,7 @@ class AosCxSession implements SwitchSession {
     return `/rest/${this.cfg.apiVersion}`
   }
 
-  request(method: string, path: string, body?: unknown) {
+  request(method: string, path: string, body?: unknown, timeoutMs?: number) {
     return pinnedRequest({
       host: this.cfg.host,
       fingerprint: this.cfg.tlsFingerprint,
@@ -166,6 +168,7 @@ class AosCxSession implements SwitchSession {
         ...this.headers,
       },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      timeoutMs,
     })
   }
 
@@ -246,6 +249,8 @@ class AosCxSession implements SwitchSession {
     const res = await this.request(
       'GET',
       '/system/vrfs/default/neighbors?attributes=mac,ip_address,port&depth=2',
+      undefined,
+      NEIGHBORS_TIMEOUT_MS,
     )
     if (res.status !== 200) throw describeFailure(res, 'ARP-Tabelle lesen')
     return parseNeighbors(parseJson(res))
@@ -300,11 +305,11 @@ class AosCxSession implements SwitchSession {
       groupFound = (await this.readGroup(group)) !== null
       const aces = await this.request(
         'GET',
-        `/system/acls/${encodeURIComponent(this.cfg.aclName)},ipv4?attributes=cfg_aces&depth=2`,
+        `/system/acls/${encodeURIComponent(this.cfg.aclName)},ipv4/cfg_aces?depth=2`,
       )
       if (aces.status === 200) {
         const text = decodeURIComponent(aces.body.replace(/%(?![0-9a-fA-F]{2})/g, '%25'))
-        aclUsesGroup = text.includes(`${group},ipv4`) || text.includes(`"${group}"`)
+        aclUsesGroup = text.includes(`/${group},ipv4"`)
       }
     }
     return {

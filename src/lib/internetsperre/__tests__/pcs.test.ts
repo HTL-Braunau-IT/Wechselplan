@@ -45,18 +45,24 @@ describe('PC names', () => {
     { id: 3, name: 'EDV 2' },
   ]
 
-  it('finds the room, with or without the leading E', () => {
+  it('finds the room in every spelling the school uses', () => {
     expect(roomIdFromPcName('HTLPC-RE146-TE', rooms)).toBe(1)
+    expect(roomIdFromPcName('HTLPC-R146-11', rooms)).toBe(1)
     expect(roomIdFromPcName('HTLPC-RE79-11', rooms)).toBe(2)
+    expect(roomIdFromPcName('HTLPC-E79-04', rooms)).toBe(2)
+    expect(roomIdFromPcName('HTLPC-EDV2-TE', rooms)).toBe(3)
+    expect(roomIdFromPcName('HTLPC-EDV7-11', rooms)).toBeNull()
     expect(roomIdFromPcName('HTLPC-RE999-11', rooms)).toBeNull()
     expect(roomIdFromPcName('NOTEBOOK7', rooms)).toBeNull()
   })
 
-  it('recognises teacher PCs by the ending only', () => {
+  it('recognises teacher PCs by -TE and anything after it', () => {
     expect(isTeacherPc('HTLPC-RE146-TE', '-TE')).toBe(true)
     expect(isTeacherPc('htlpc-re146-te', '-TE')).toBe(true)
+    expect(isTeacherPc('HTLPC-E72-TE2', '-TE')).toBe(true)
     expect(isTeacherPc('HTLPC-RE146-11', '-TE')).toBe(false)
-    expect(isTeacherPc('HTLPC-TEST-11', '-TE')).toBe(false)
+    expect(isTeacherPc('HTLPC-EDV1-TE-S', '-TE')).toBe(true)
+    expect(isTeacherPc('HTLPC-WERKSTAETTE-11', '-TE')).toBe(false)
   })
 
   it('normalises MAC addresses and drops placeholders', () => {
@@ -180,16 +186,21 @@ describe('exemptions', () => {
   })
 
   it('still replaces leftovers of an earlier block when ARP cannot be read', async () => {
-    vi.mocked(prisma.internetBlock.findMany).mockResolvedValue([] as never)
+    vi.mocked(loadSwitchConfig).mockResolvedValue({ exemptGroup: 'g' } as never)
+    vi.mocked(prisma.internetBlock.findFirst).mockResolvedValue({ id: 1 } as never)
+    vi.mocked(prisma.internetBlock.findMany).mockResolvedValue([
+      { vlanId: 2146, exemptPcIds: [] },
+    ] as never)
     const session = {
       listNeighbors: vi.fn(async () => {
         throw new Error('ARP')
       }),
       setGroupAddresses: vi.fn(async () => undefined),
     }
-    await expect(
-      applyExemptions({ exemptGroup: 'g' } as never, session as unknown as SwitchSession),
-    ).rejects.toThrow('ARP')
+    vi.mocked(withSwitchSession).mockImplementation(async (_cfg, fn) =>
+      fn(session as unknown as SwitchSession),
+    )
+    await expect(refreshExemptions()).rejects.toThrow('ARP')
     expect(session.setGroupAddresses).toHaveBeenCalledWith('g', [PLACEHOLDER_IP])
   })
 

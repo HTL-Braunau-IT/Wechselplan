@@ -129,21 +129,24 @@ export async function exemptAddresses(now = new Date()): Promise<string[]> {
   return [...new Set(addresses)].sort()
 }
 
-/** Re-reads ARP and brings the object group in line. Call inside `runExclusive`. */
+/**
+ * Brings the object group in line with the open blocks, using the addresses
+ * from the last ARP read. Call inside `runExclusive`.
+ */
 export async function applyExemptions(cfg: SwitchConfig, session: SwitchSession): Promise<void> {
   if (!cfg.exemptGroup) return
-  // Without a fresh ARP table the group is still rewritten from the last known
-  // addresses: leftovers of an earlier block must not survive a read error.
-  const arpError = await session
-    .listNeighbors()
-    .then(neighbors => applyNeighbors(neighbors))
-    .then(() => null)
-    .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))))
   const addresses = await exemptAddresses()
   shared.groupMayHoldAddresses = true
   await session.setGroupAddresses(cfg.exemptGroup, addresses.length ? addresses : [PLACEHOLDER_IP])
   shared.groupMayHoldAddresses = addresses.length > 0
-  if (arpError) throw arpError
+}
+
+/**
+ * Updates the PCs' addresses from the switch. Not queued: it only reads, and
+ * takes many seconds during which a teacher's click must not have to wait.
+ */
+async function refreshAddresses(cfg: SwitchConfig): Promise<void> {
+  await applyNeighbors(await withSwitchSession(cfg, s => s.listNeighbors()))
 }
 
 /**
@@ -159,6 +162,15 @@ export async function refreshExemptions(): Promise<void> {
   const cfg = await loadSwitchConfig()
   if (!cfg?.exemptGroup) return
   const open = { endedAt: null }
+
+  // Without a fresh ARP table the group is still rewritten from the last known
+  // addresses: leftovers of an earlier block must not survive a read error.
+  const arpError = anyOpen
+    ? await refreshAddresses(cfg).then(
+        () => null,
+        (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
+      )
+    : null
   try {
     await runExclusive(() => withSwitchSession(cfg, s => applyExemptions(cfg, s)))
   } catch (error) {
@@ -172,6 +184,7 @@ export async function refreshExemptions(): Promise<void> {
     where: { ...open, lastError: { startsWith: EXEMPT_ERROR } },
     data: { lastError: null },
   })
+  if (arpError) throw arpError
 }
 
 /** Worker: PC list from baramundi, then current addresses from the switch. */
@@ -184,8 +197,7 @@ export async function refreshPcs(): Promise<void> {
   }
   const cfg = await loadSwitchConfig()
   if (!cfg) return
-  const neighbors = await runExclusive(() => withSwitchSession(cfg, s => s.listNeighbors()))
-  await applyNeighbors(neighbors)
+  await refreshAddresses(cfg)
 }
 
 /** PCs of a room: where the switch last saw them, else where their name says. */

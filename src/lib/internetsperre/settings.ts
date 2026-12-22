@@ -217,7 +217,7 @@ export async function updateInternetsperreSettings(
   if (input.teacherPcSuffix !== undefined) {
     const suffix = input.teacherPcSuffix.trim()
     if (!PC_SUFFIX_RE.test(suffix)) {
-      throw new InternetsperreSettingsError('Namensendung der Lehrer-PCs angeben, z. B. -TE')
+      throw new InternetsperreSettingsError('Kennung der Lehrer-PCs angeben, z. B. -TE')
     }
     data.teacherPcSuffix = suffix
   }

@@ -172,7 +172,7 @@ export function BaramundiCard() {
               {field('baramundiHost', 'Servername', {
                 placeholder: 'z. B. htlsrv-bara-02.ad.example.at',
               })}
-              {field('teacherPcSuffix', 'Namensendung der Lehrer-PCs', {})}
+              {field('teacherPcSuffix', 'Lehrer-PCs enthalten im Namen', {})}
               {field('baramundiUsername', 'Benutzername', { placeholder: 'leer bei API-Key' })}
               {field('baramundiPassword', 'Passwort oder API-Key', {
                 type: 'password',

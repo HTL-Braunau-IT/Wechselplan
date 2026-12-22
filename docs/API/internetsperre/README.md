@@ -62,10 +62,12 @@ Switch calls are serialised in-process, which assumes a single app instance.
 Every 3 min the worker reads all Windows endpoints from baramundi into
 `NetworkPc` and the ARP table from the switch, which maps each MAC to its
 current address and room VLAN. A PC belongs to the room it was last seen in,
-else to the one its name says (`HTLPC-RE146-TE` → `146`).
+else to the one its name says (`HTLPC-RE146-TE` → `146`, `HTLPC-EDV2-11` →
+`EDV 2`). Reading the whole ARP table takes the switch about 8 s, so it runs
+outside the switch queue; a new block uses the addresses of the last read.
 
-`InternetBlock.exemptPcIds` holds the PCs that keep internet. Names ending in
-`teacherPcSuffix` (default `-TE`) are preselected. Exemptions end with the
+`InternetBlock.exemptPcIds` holds the PCs that keep internet. Names containing
+`teacherPcSuffix` (default `-TE`, so also `-TE1` and `-TE-S`) are preselected. Exemptions end with the
 block. While any room is blocked, the object group is refreshed every 30 s, so a
 PC switched on late or given a new address is picked up. An address counts only
 inside the blocked room's VLAN, and is dropped once ARP shows it on another

@@ -984,7 +984,7 @@ model InternetsperreSettings {
   // Address object group on the switch that the ACL permits. The app keeps it
   // filled with the exempt PCs' addresses; null turns exemptions off.
   exemptGroup          String?
-  teacherPcSuffix      String    @default("-TE") // PC names ending so are exempt by default
+  teacherPcSuffix      String    @default("-TE") // PC names containing this are exempt by default
   baramundiAddress     String? // e.g. 10.10.10.32
   baramundiHost        String? // Host header; bConnect answers 404 to a bare IP
   baramundiUsername    String?
